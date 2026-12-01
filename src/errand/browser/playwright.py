@@ -1,0 +1,218 @@
+"""The real browser: headless Chromium driven by Playwright.
+
+Each observation runs one script in the page that finds the interactive elements, computes
+their accessible names with the same rules as the text backend, and tags each one with a
+`data-errand-ref` attribute. Actions then target `[data-errand-ref="eN"]`, so a ref always
+means the element the model was shown.
+"""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager, suppress
+
+from playwright.async_api import Browser as PwBrowser
+from playwright.async_api import Error as PlaywrightError
+from playwright.async_api import Page, Playwright, Response, Route, async_playwright
+
+from errand.actions import Click, Navigate, Scroll, Type
+from errand.browser.base import ActionError
+from errand.observation import Element, Observation, normalize_text, origin_of
+
+SNAPSHOT_JS = r"""
+(maxText) => {
+  const clean = (s) => (s || "").replace(/\s+/g, " ").trim();
+  const SENSITIVE = ["cc-number", "cc-csc", "cc-exp", "current-password", "new-password",
+                     "one-time-code"];
+  const TEXT = ["text", "email", "search", "tel", "url", "password", ""];
+  const roleOf = (el) => {
+    const tag = el.tagName.toLowerCase();
+    const type = (el.getAttribute("type") || "").toLowerCase();
+    if (tag === "a") return el.hasAttribute("href") ? "link" : null;
+    if (tag === "button") return "button";
+    if (tag === "textarea") return "textbox";
+    if (tag === "select") return "combobox";
+    if (tag === "input") {
+      if (["submit", "button", "reset"].includes(type)) return "button";
+      if (type === "number") return "spinbutton";
+      if (type === "checkbox" || type === "radio") return type;
+      if (TEXT.includes(type)) return "textbox";
+    }
+    return null;
+  };
+  const nameOf = (el, role) => {
+    const tag = el.tagName.toLowerCase();
+    const labels = el.labels ? Array.from(el.labels).map((l) => l.innerText).join(" ") : "";
+    const candidates = [
+      el.getAttribute("aria-label"),
+      labels,
+      tag === "a" || tag === "button" ? el.innerText : "",
+      el.getAttribute("placeholder"),
+      tag === "input" && role === "button" ? el.value : "",
+      el.getAttribute("title"),
+      el.getAttribute("name"),
+    ];
+    for (const c of candidates) if (clean(c)) return clean(c);
+    return "";
+  };
+  const visible = (el) => {
+    if (el.hidden) return false;
+    const style = getComputedStyle(el);
+    if (style.display === "none" || style.visibility === "hidden") return false;
+    const rect = el.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0;
+  };
+  for (const old of document.querySelectorAll("[data-errand-ref]")) {
+    old.removeAttribute("data-errand-ref");
+  }
+  const elements = [];
+  let n = 0;
+  for (const el of document.querySelectorAll("a, button, input, textarea, select")) {
+    const role = roleOf(el);
+    if (!role || !visible(el)) continue;
+    n += 1;
+    const ref = "e" + n;
+    el.setAttribute("data-errand-ref", ref);
+    const typable = role === "textbox" || role === "spinbutton";
+    elements.push({
+      ref,
+      role,
+      name: nameOf(el, role),
+      value: typable ? el.value : null,
+      checked: role === "checkbox" || role === "radio" ? el.checked : null,
+      disabled: !!el.disabled,
+      sensitive: el.type === "password" ||
+        SENSITIVE.includes((el.getAttribute("autocomplete") || "").toLowerCase()),
+      href: role === "link" ? el.href : null,
+    });
+  }
+  return { elements, text: (document.body ? document.body.innerText : "").slice(0, maxText) };
+}
+"""
+
+
+class PlaywrightPage:
+    def __init__(
+        self, page: Page, action_timeout_ms: float, allowed_origins: frozenset[str]
+    ) -> None:
+        self._page = page
+        self._timeout = action_timeout_ms
+        self._allowed = allowed_origins
+        self._status = 200
+        page.on("response", self._on_response)
+
+    def _on_response(self, response: Response) -> None:
+        if response.request.is_navigation_request() and response.frame == self._page.main_frame:
+            self._status = response.status
+
+    async def goto(self, url: str) -> None:
+        try:
+            await self._page.goto(url, wait_until="load", timeout=self._timeout)
+        except PlaywrightError as exc:
+            raise ActionError(f"could not load {url}: {_first_line(exc)}") from exc
+        await self._stay_inside()
+
+    async def observe(self) -> Observation:
+        snapshot = await self._page.evaluate(SNAPSHOT_JS, 20_000)
+        return Observation(
+            url=self._page.url,
+            title=await self._page.title(),
+            elements=tuple(Element.model_validate(e) for e in snapshot["elements"]),
+            text=normalize_text(snapshot["text"]),
+            status=self._status,
+        )
+
+    async def execute(self, action: Click | Type | Navigate | Scroll) -> None:
+        page = self._page
+        try:
+            match action:
+                case Navigate(url=url):
+                    await page.goto(url, wait_until="load", timeout=self._timeout)
+                case Scroll(direction=direction):
+                    viewport = page.viewport_size
+                    delta = 0.8 * (viewport["height"] if viewport else 720)
+                    await page.mouse.wheel(0, delta if direction == "down" else -delta)
+                case Click(ref=ref):
+                    await page.locator(_selector(ref)).click(timeout=self._timeout)
+                case Type(ref=ref, text=text, submit=submit):
+                    target = page.locator(_selector(ref))
+                    await target.fill(text, timeout=self._timeout)
+                    if submit:
+                        await target.press("Enter", timeout=self._timeout)
+            await page.wait_for_load_state("load", timeout=self._timeout)
+        except PlaywrightError as exc:
+            await self._return_inside()
+            raise ActionError(_first_line(exc)) from exc
+        await self._stay_inside()
+
+    async def _return_inside(self) -> str | None:
+        """If the page ended up outside the allowed origins (including Chromium's own error
+        page after the request guard aborted a navigation), go back. Returns the bad URL."""
+        url = self._page.url
+        if origin_of(url) in self._allowed:
+            return None
+        with suppress(PlaywrightError):
+            await self._page.go_back(wait_until="load", timeout=self._timeout)
+        return url
+
+    async def _stay_inside(self) -> None:
+        left = await self._return_inside()
+        if left is not None:
+            raise ActionError(f"that action left the allowed origins ({left})")
+
+
+def _selector(ref: str) -> str:
+    return f'[data-errand-ref="{ref}"]'
+
+
+def _first_line(exc: Exception) -> str:
+    return str(exc).strip().splitlines()[0] if str(exc).strip() else type(exc).__name__
+
+
+class PlaywrightBackend:
+    """Owns one Chromium process; every `session()` is a fresh, isolated browser context."""
+
+    name = "playwright"
+
+    def __init__(self, browser: PwBrowser, action_timeout_ms: float = 5_000) -> None:
+        self._browser = browser
+        self._timeout = action_timeout_ms
+
+    @classmethod
+    @asynccontextmanager
+    async def launch(
+        cls, *, headless: bool = True, action_timeout_ms: float = 5_000
+    ) -> AsyncIterator[PlaywrightBackend]:
+        async with async_playwright() as pw:
+            browser = await _launch(pw, headless)
+            try:
+                yield cls(browser, action_timeout_ms)
+            finally:
+                await browser.close()
+
+    @asynccontextmanager
+    async def session(self, allowed_origins: frozenset[str]) -> AsyncIterator[PlaywrightPage]:
+        context = await self._browser.new_context(viewport={"width": 1280, "height": 900})
+
+        async def guard(route: Route) -> None:
+            # Defence in depth: the agent already refuses off-origin actions, and this stops a
+            # page from loading anything (scripts, images, redirects) from elsewhere.
+            if origin_of(route.request.url) in allowed_origins:
+                await route.continue_()
+            else:
+                await route.abort("blockedbyclient")
+
+        await context.route("**/*", guard)
+        try:
+            yield PlaywrightPage(await context.new_page(), self._timeout, allowed_origins)
+        finally:
+            await context.close()
+
+
+async def _launch(pw: Playwright, headless: bool) -> PwBrowser:
+    try:
+        return await pw.chromium.launch(headless=headless)
+    except PlaywrightError as exc:
+        raise RuntimeError(
+            "Chromium is not installed for Playwright. Run `uv run playwright install chromium`."
+        ) from exc

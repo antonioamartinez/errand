@@ -1,1 +1,161 @@
 # errand
+
+A browser agent. Give it a goal and a start page; it drives a real browser (headless Chromium
+through Playwright) one typed action at a time, and it only stops with success when the page
+itself proves the goal is done.
+
+```text
+$ uv run errand run "Reserve the Summit Daypack for pickup at the Eastside store." --start /shop
+1. on /shop: click e6 (link "Summit Daypack 22L") -> ok
+2. on /shop/p/summit-daypack: click e6 (button "Add to cart") -> ok
+3. on /shop/cart?added=summit-daypack: click e5 (link "Check out") -> ok
+4. on /shop/checkout: click e6 (radio "Pick up at the Eastside store") -> ok
+5. on /shop/checkout: click e7 (button "Reserve for pickup") -> ok
+6. on /shop/reserve: done '' -> ok
+
+done in 6 steps
+```
+
+That run used the built-in keyword baseline, not an LLM, against a practice shop served from
+this repository. The checkout page also has a card number field; the agent is not allowed to
+fill it. The same loop runs with Claude through the Anthropic SDK (`--model claude`).
+
+## How it works
+
+```mermaid
+flowchart LR
+    G[Goal + start URL] --> O[Observe page]
+    O --> M[Model picks one action]
+    M --> L{Same action on the<br/>same page a 3rd time?}
+    L -- yes --> S1[Stop: loop]
+    L -- no --> K{Kind}
+    K -- click / type / navigate / scroll --> R[Guard checks it]
+    R -- refused --> F[Failed step, model told why]
+    R -- allowed --> X[Execute in browser]
+    X -- error --> F
+    X -- ok --> O
+    F -- 3 in a row --> S2[Stop: too many failures]
+    F --> O
+    K -- done --> V{Evidence quoted<br/>from this page?}
+    V -- no --> F
+    V -- yes --> S3[Success]
+```
+
+- **Observation, not HTML.** Each page becomes a numbered list of interactive elements
+  (`[e7] button 'Reserve for pickup'`, with values, checked and disabled state) plus the
+  visible text. Refs are reassigned on every page, and Chromium tags each element so a ref
+  always means the element the model was shown.
+- **Five typed actions.** `click`, `type`, `navigate`, `scroll` and `done`, as a pydantic
+  discriminated union. Anything else from the model is a failed step, not a crash.
+- **A done has to be proved.** `done` carries quotes from the page. Each quote must appear in
+  the current page text, and every number in the answer must appear in a quote, so a price or
+  a count cannot be invented. A rejected done is a failed step and the model hears why.
+- **Limits.** A step budget (15 by default), loop detection on (page state, action) pairs that
+  warns on the second repeat and stops on the third, and a stop after three failed steps in a
+  row.
+- **A guard in front of the browser.** Every action is checked against the page before it
+  runs: the element exists and is enabled, typing only goes into text fields, links and
+  navigation stay inside the allowed origins, and password, card and one-time code fields are
+  never filled. Chromium also aborts every request to another origin, and a click or redirect
+  that ends up outside is undone.
+- **Traces you can replay.** `--trace run.jsonl` records every step: what the model saw, what
+  it chose and why, and the outcome. `errand replay` feeds the recorded actions back through
+  the same loop and checks that every step sees the same page fingerprint.
+
+## Running it
+
+You need Python 3.12 or newer and [uv](https://docs.astral.sh/uv/).
+
+```bash
+uv sync --all-extras
+uv run playwright install chromium
+uv run errand eval                     # score the baseline on the 13 tasks, in Chromium
+uv run errand run "How much is the Canyon Hat?" --start /shop --trace hat.jsonl
+uv run errand replay hat.jsonl
+uv run errand serve-sites --port 8000  # browse the practice sites yourself
+uv run pytest
+```
+
+A `--start` that begins with `/` means the bundled sites, which the command serves on
+127.0.0.1 for as long as it runs. `--backend text` swaps Chromium for a JavaScript-free
+backend that needs nothing installed. To use Claude, set `ANTHROPIC_API_KEY` and pass
+`--model claude` (Claude Opus 5.5 at low effort) or `--model claude:<model id>`. Each step is
+one API call, so an eval run costs real money.
+
+Docker runs the evaluation in Chromium by default:
+
+```bash
+docker build -t errand .
+docker run --rm errand
+docker run --rm -e ANTHROPIC_API_KEY errand eval --model claude
+```
+
+## Evaluation
+
+`src/errand/data/tasks.jsonl` holds 13 tasks on three fictional sites that ship with the repo:
+a gear shop with paging, search, a cart and pickup reservations; API docs where one article is
+reachable only through search; and a library with per-branch availability and an hours table.
+Tests and the eval never touch a live site.
+
+A task passes only if the agent ends with a verified `done` and every hidden check passes on
+the final page and answer. The model never sees those checks, so a confident wrong answer, or
+stopping after half the job, fails.
+
+Results for the keyword baseline (`--model heuristic`), identical on the text backend and in
+Chromium (a test asserts that):
+
+| Metric | Result |
+|---|---|
+| Tasks passed | **10 of 13 (77%)** |
+| Mean steps, passed tasks | 2.4 |
+| Mean steps, all tasks | 2.5 |
+
+The three failures:
+
+- **shop-two-items** ("add a Camp Mug and a Canyon Hat, then tell me the subtotal"): it
+  answers with the Camp Mug's price. It cannot plan two adds and then read a total.
+- **docs-page-size**: it answers "50 items per page" from a search snippet instead of opening
+  the article that says the maximum is 200.
+- **library-hours**: it quotes the whole Northside row of the hours table, which holds both
+  closing times, so the check that the answer says 4:00 and not 7:00 fails.
+
+Read the 77% with care. I wrote the baseline alongside these tasks, so the number shows the
+harness works end to end, not that keyword matching is good at browsing. Claude has not been
+scored here: it needs an API key and costs money per step, so it is not part of CI.
+`uv run errand eval --model claude --report claude.json` produces the same table for it.
+
+CI runs the baseline eval in Chromium on every push, fails the build below 75%, and uploads
+the report and one trace per task.
+
+## Project layout
+
+```text
+src/errand/
+  agent.py           the loop: observe, decide, guard, execute, verify, stop
+  actions.py         the five typed actions
+  observation.py     the page as the model sees it, and its fingerprint
+  checks.py          done verification and the eval's hidden checks
+  browser/           guard.py, playwright.py (Chromium), text.py (no-JS backend)
+  models/            heuristic baseline, scripted (tests, replay), Claude, the shared prompt
+  sites/             the three practice sites and a stdlib HTTP server bound to 127.0.0.1
+  data/tasks.jsonl   the evaluation tasks
+  evaluation.py      task runner and report
+  replay.py          trace replay
+  cli.py             errand run | eval | replay | serve-sites
+tests/               unit tests on the text backend; Chromium parity tests marked `browser`
+```
+
+## Limits
+
+- The practice sites are server-rendered with no JavaScript, so the two backends can be
+  compared page for page. The text backend does not run scripts or handle `<select>` menus,
+  and the Chromium snapshot does not reach into iframes or shadow roots.
+- One tab at a time; no downloads, uploads or dialogs.
+- It refuses to fill passwords, card numbers and one-time codes, and never pays. Goals that
+  need a sign-in end without success by design.
+- Done verification checks that the quotes exist on the page, not that they answer the
+  question. The eval's hidden checks cover that gap; a live run only has the quotes.
+
+## License
+
+MIT
