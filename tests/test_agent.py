@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from errand.actions import Action, Click, Done, Navigate, Type
+from errand.actions import Action, Click, Done, Navigate, Scroll, Type
 from errand.agent import AgentConfig, RunResult, run_agent
 from errand.browser.text import TextBrowser
 from errand.checks import Check, UrlCheck
@@ -135,3 +135,31 @@ async def test_model_errors_stop_immediately(text_browser: TextBrowser, sites: s
     assert result.status == "model_error"
     assert result.reason == "no network"
     assert result.steps == 1
+
+
+async def test_notes_follow_the_model_across_pages(text_browser: TextBrowser, sites: str) -> None:
+    model, result = await _run(
+        text_browser,
+        f"{sites}/shop/p/camp-mug",
+        [
+            Navigate(url="/shop/p/canyon-hat", note="Camp Mug   weighs\n180 g"),
+            Navigate(url="/shop", note=""),
+            Navigate(url="/shop/p/camp-mug", note="x" * 500),
+            Done(answer="Canyon Hat", evidence=["Weight: 180 g"]),
+        ],
+        note_chars=40,
+    )
+    assert result.status == "done"
+    assert model.calls[0].memory == ()
+    assert model.calls[1].memory == ("on /shop/p/camp-mug: Camp Mug weighs 180 g",)
+    assert model.calls[2].memory == model.calls[1].memory  # an empty note adds nothing
+    assert model.calls[3].memory[-1] == "on /shop: " + "x" * 40
+
+
+async def test_a_note_does_not_hide_a_loop(text_browser: TextBrowser, sites: str) -> None:
+    _, result = await _run(
+        text_browser,
+        f"{sites}/shop",
+        [Scroll(direction="down", note=f"note {i}") for i in range(3)],
+    )
+    assert result.status == "loop"

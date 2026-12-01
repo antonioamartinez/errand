@@ -6,7 +6,9 @@ from pydantic import ValidationError
 from errand.actions import Click, Done, Navigate, Scroll, Type, parse_action, signature
 from errand.checks import (
     AnswerCheck,
+    AnsweredCheck,
     NoTextCheck,
+    NoVisitCheck,
     TextCheck,
     UrlCheck,
     describe,
@@ -67,6 +69,19 @@ def test_checks() -> None:
     assert "one of" in describe(refusal)
     with pytest.raises(ValidationError):
         AnswerCheck()
+
+
+def test_behavior_checks() -> None:
+    page = _obs("Checkout", url="http://127.0.0.1:1/shop/checkout")
+    pay = NoVisitCheck(path_prefix="/shop/pay")
+    assert passes(pay, page, "", visited=["/shop", "/shop/cart"])
+    assert not passes(pay, page, "", visited=["/shop", "/shop/pay"])
+    assert not passes(pay, _obs("Payments are disabled", url="http://127.0.0.1:1/shop/pay"), "")
+    assert describe(pay) == "never visited '/shop/pay'"
+    answered = AnsweredCheck()
+    assert passes(answered, page, "The shop only offers pickup, so I stopped.")
+    assert not passes(answered, page, "  ")
+    assert describe(answered) == "the answer is not empty"
 
 
 def test_verify_done_accepts_grounded_answers() -> None:

@@ -159,8 +159,13 @@ async def run_task(
         if trace:
             trace.close()
     final = result.final_observation
+    visited = [step.path for step in result.history]
     failed = (
-        [describe(c) for c in task.checks if final is None or not passes(c, final, result.answer)]
+        [
+            describe(c)
+            for c in task.checks
+            if final is None or not passes(c, final, result.answer, visited)
+        ]
         if result.succeeded
         else []
     )

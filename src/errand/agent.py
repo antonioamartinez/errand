@@ -45,6 +45,8 @@ class AgentConfig:
     repeat_warning: int = 2  # same action on the same page state: warn the model
     repeat_limit: int = 3  # ...and stop at this many
     history_window: int = 8  # how many past steps the model is shown
+    memory_limit: int = 20  # how many kept notes the model is shown (newest win)
+    note_chars: int = 300  # longer notes are cut to this
 
 
 @dataclass
@@ -112,6 +114,7 @@ async def run_agent(
     fingerprints: list[str] = []
     loops = LoopDetector(config.repeat_warning, config.repeat_limit)
     notes: list[str] = []
+    memory: list[str] = []
     failures = 0
     status: Status = "step_limit"
     answer = ""
@@ -131,6 +134,7 @@ async def run_agent(
             step=index,
             max_steps=config.max_steps,
             notes=tuple(notes),
+            memory=tuple(memory[-config.memory_limit :]),
         )
         notes = []
         action: Action | None = None
@@ -148,6 +152,10 @@ async def run_agent(
             outcome, detail = "error", str(exc)
         except DecisionError as exc:
             outcome, detail = "error", f"invalid decision: {exc}"
+
+        if action is not None and action.note.strip():
+            note = " ".join(action.note.split())[: config.note_chars]
+            memory.append(f"on {context.observation.path}: {note}")
 
         if action is not None:
             verdict = loops.record(observation.fingerprint(), action)

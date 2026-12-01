@@ -50,6 +50,7 @@ class DecisionContext:
     step: int
     max_steps: int
     notes: Sequence[str] = field(default_factory=tuple)  # warnings from the agent, e.g. loops
+    memory: Sequence[str] = field(default_factory=tuple)  # notes the model kept, oldest first
 
 
 @dataclass(frozen=True)

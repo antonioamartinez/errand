@@ -10,6 +10,11 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 class _Action(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
+    # A fact from the current page the model wants to keep, e.g. "Rain Shell weighs 390 g".
+    # The agent carries notes for the whole run, so a later page can be compared with this one.
+    # It never changes what the action does and is left out of `signature`.
+    note: str = ""
+
 
 class Click(_Action):
     """Click a link, button, radio button or checkbox by its ref from the latest observation."""

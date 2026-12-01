@@ -179,6 +179,7 @@ def test_tool_schemas_match_the_action_models() -> None:
     assert names == {"click", "type", "navigate", "scroll", "done"}
     for tool in TOOLS:
         assert tool["input_schema"]["additionalProperties"] is False
+        assert "note" in tool["input_schema"]["required"]
 
 
 def test_render_context_includes_history_and_notes() -> None:
@@ -190,8 +191,10 @@ def test_render_context_includes_history_and_notes() -> None:
         step=2,
         max_steps=15,
         notes=("Your last step failed: timed out",),
+        memory=("on /shop/p/mug: Camp Mug weighs 180 g",),
     )
     rendered = render_context(ctx)
+    assert "Your notes so far:\n- on /shop/p/mug: Camp Mug weighs 180 g" in rendered
     assert '1. on /docs: click e2 (link "Webhooks") -> error: timed out' in rendered
     assert "- Your last step failed: timed out" in rendered
     assert "Step 2 of 15." in rendered
