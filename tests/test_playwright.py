@@ -88,6 +88,7 @@ async def test_chromium_fills_and_submits_forms(
 ) -> None:
     async with chromium.session(allowed) as browser:
         await browser.goto(f"{sites}/lab/form")
+        await browser.observe()  # refs exist only after an observation, as in the agent loop
         await browser.execute(Type(ref="e1", text="Grace Hopper"))
         await browser.execute(Click(ref="e2"))
         await browser.execute(Click(ref="e4"))
@@ -98,6 +99,7 @@ async def test_chromium_fills_and_submits_forms(
             assert page.contains(line), line
 
         await browser.goto(f"{sites}/lab/post")
+        await browser.observe()
         await browser.execute(Type(ref="e1", text="hello", submit=True))
         assert (await browser.observe()).contains("msg = hello")
 
@@ -107,6 +109,7 @@ async def test_chromium_never_leaves_the_allowed_origins(
 ) -> None:
     async with chromium.session(allowed) as browser:
         await browser.goto(f"{sites}/lab/links")
+        await browser.observe()
         with pytest.raises(ActionError):
             await browser.execute(Click(ref="e3"))  # same-origin link that redirects away
         assert (await browser.observe()).url.startswith(sites)

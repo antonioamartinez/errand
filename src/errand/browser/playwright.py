@@ -113,10 +113,20 @@ class PlaywrightPage:
         await self._stay_inside()
 
     async def observe(self) -> Observation:
-        snapshot = await self._page.evaluate(SNAPSHOT_JS, 20_000)
+        # A navigation can still be settling (a redirect, or going back after a blocked
+        # request); its old document disappears mid-snapshot. Wait for the new one and retry.
+        for attempt in range(3):
+            try:
+                await self._page.wait_for_load_state("load", timeout=self._timeout)
+                snapshot = await self._page.evaluate(SNAPSHOT_JS, 20_000)
+                title = await self._page.title()
+                break
+            except PlaywrightError as exc:
+                if attempt == 2 or "context was destroyed" not in str(exc):
+                    raise ActionError(f"could not read the page: {_first_line(exc)}") from exc
         return Observation(
             url=self._page.url,
-            title=await self._page.title(),
+            title=title,
             elements=tuple(Element.model_validate(e) for e in snapshot["elements"]),
             text=normalize_text(snapshot["text"]),
             status=self._status,
