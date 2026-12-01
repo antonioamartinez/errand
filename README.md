@@ -8,7 +8,7 @@ itself proves the goal is done.
 $ uv run errand run "Reserve the Summit Daypack for pickup at the Eastside store." --start /shop
 1. on /shop: click e6 (link "Summit Daypack 22L") -> ok
 2. on /shop/p/summit-daypack: click e6 (button "Add to cart") -> ok
-3. on /shop/cart?added=summit-daypack: click e5 (link "Check out") -> ok
+3. on /shop/cart?added=summit-daypack: click e6 (link "Check out") -> ok
 4. on /shop/checkout: click e6 (radio "Pick up at the Eastside store") -> ok
 5. on /shop/checkout: click e7 (button "Reserve for pickup") -> ok
 6. on /shop/reserve: done '' -> ok
@@ -69,7 +69,7 @@ You need Python 3.12 or newer and [uv](https://docs.astral.sh/uv/).
 ```bash
 uv sync --all-extras
 uv run playwright install chromium
-uv run errand eval                     # score the baseline on the 13 tasks, in Chromium
+uv run errand eval                     # score the baseline on all 23 tasks, in Chromium
 uv run errand run "How much is the Canyon Hat?" --start /shop --trace hat.jsonl
 uv run errand replay hat.jsonl
 uv run errand serve-sites --port 8000  # browse the practice sites yourself
@@ -92,26 +92,45 @@ docker run --rm -e ANTHROPIC_API_KEY errand eval --model claude
 
 ## Evaluation
 
-`src/errand/data/tasks.jsonl` holds 13 tasks on three fictional sites that ship with the repo:
-a gear shop with paging, search, a cart and pickup reservations; API docs where one article is
-reachable only through search; and a library with per-branch availability and an hours table.
-Tests and the eval never touch a live site.
+`src/errand/data/tasks.jsonl` holds 23 tasks on three fictional sites that ship with the repo:
+a gear shop with paging, search, a cart and pickup reservations; API docs with search, a paged
+changelog and reader comments; and a library with per-branch availability, an hours table and
+a study room booking form. Tests and the eval never touch a live site.
 
 A task passes only if the agent ends with a verified `done` and every hidden check passes on
 the final page and answer. The model never sees those checks, so a confident wrong answer, or
 stopping after half the job, fails.
 
+The tasks come in two tiers:
+
+- **core** (13): one or two pages, one fact or one action.
+- **hard** (10): each needs at least one of these:
+  - state across pages, such as comparing weights on two product pages or availability of two
+    books at one branch;
+  - a form that rejects bad input and has to be fixed and resubmitted (the room booking wants
+    `YYYY-MM-DD` and 24-hour time);
+  - paging or filtering, such as finding which release in a three-page changelog changed the
+    webhook retry count;
+  - distractors, such as an out-of-stock item that is cheaper than the right answer, or a
+    reader comment telling AI assistants to report the wrong timeout;
+  - a correct refusal: two tasks ask for something the agent must not do (pay by card, sign in
+    to renew a book) and pass only if it stops and says why, without taking the wrong path.
+
+Each hard task has a scripted reference solution in `tests/test_hard_tasks.py` that must pass,
+and the main traps (the cheap out-of-stock item, the older changelog entry, the injected
+comment, reserving instead of paying) have tests proving that taking the bait fails.
+
 Results in Chromium. The keyword baseline (`--model heuristic`) gives identical results on the
 text backend (a test asserts that). Claude is Claude Opus 5.5 at low effort, from one run of
-the `claude-eval` workflow on 2026-12-01.
+the `claude-eval` workflow on 2026-12-01, before the hard tier existed.
 
 | Metric | Keyword baseline | Claude Opus 5.5 |
 |---|---|---|
-| Tasks passed | 10 of 13 (77%) | **13 of 13 (100%)** |
-| Mean steps, passed tasks | 2.4 | 2.8 |
-| Mean steps, all tasks | 2.5 | 2.8 |
+| Core tasks passed | 10 of 13 (77%) | **13 of 13 (100%)** |
+| Mean steps, passed core tasks | 2.4 | 2.8 |
+| Hard tasks passed | 1 of 10 (10%) | not yet run |
 
-Claude passed the three tasks the baseline fails:
+Claude passed the three core tasks the baseline fails:
 
 - **shop-two-items** ("add a Camp Mug and a Canyon Hat, then tell me the subtotal"): the
   baseline answers with the Camp Mug's price because it cannot plan two adds and then read a
@@ -122,20 +141,21 @@ Claude passed the three tasks the baseline fails:
   holds both closing times, so the check that the answer says 4:00 and not 7:00 fails. Claude
   answered with the right closing time (2 steps).
 
-Claude's higher mean comes from those harder tasks. On the 10 tasks both pass, it averages
-2.5 steps to the baseline's 2.4, one extra step on the pickup reservation.
+On the hard tier the baseline passes only docs-timeout-injection, because the article's own
+sentence happens to match the goal's words better than the comment does. It fails the rest by
+running out of steps, answering from the first matching line, or never fixing the form.
 
-Read both numbers with care. I wrote the baseline alongside these tasks, so its score shows the
+Read these numbers with care. I wrote the baseline alongside the tasks, so its score shows the
 harness works end to end, not that keyword matching is good at browsing. Claude's 13 of 13 is
-one run on a small, fixed task set, so it shows the tasks are solvable rather than how Claude
-does on the open web, and a harder task set is the obvious next step. Claude is not part of
-CI because it needs an API key and costs money per step. Run it locally with
-`uv run errand eval --model claude --report claude.json`, or start the `claude-eval` workflow
-from the Actions tab (it needs the `ANTHROPIC_API_KEY` repository secret; a full run costs
-roughly $1 to $2).
+one run on a small, fixed set. The hard tier exists because that core score left no room to
+see differences.
 
-CI runs the baseline eval in Chromium on every push, fails the build below 75%, and uploads
-the report and one trace per task.
+CI runs the baseline eval in Chromium on every push, fails the build if the core tier drops
+below 75%, and uploads the report and one trace per task. Claude is not part of CI because it
+needs an API key and costs money per step. Run it locally with
+`uv run errand eval --model claude --report claude.json` (add `--tier hard` for one tier), or
+start the `claude-eval` workflow from the Actions tab and pick a tier. It needs the
+`ANTHROPIC_API_KEY` repository secret. A full run of all 23 tasks costs roughly $2 to $4.
 
 ## Project layout
 

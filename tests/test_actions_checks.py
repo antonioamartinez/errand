@@ -4,7 +4,15 @@ import pytest
 from pydantic import ValidationError
 
 from errand.actions import Click, Done, Navigate, Scroll, Type, parse_action, signature
-from errand.checks import AnswerCheck, TextCheck, UrlCheck, describe, passes, verify_done
+from errand.checks import (
+    AnswerCheck,
+    NoTextCheck,
+    TextCheck,
+    UrlCheck,
+    describe,
+    passes,
+    verify_done,
+)
 from errand.observation import Element, Observation, normalize_text
 
 
@@ -51,6 +59,14 @@ def test_checks() -> None:
     assert passes(check, page, "It closes at 4:00 PM")
     assert not passes(check, page, "4:00 PM or 7:00 PM")
     assert "not" in describe(check)
+    assert passes(NoTextCheck(absent="Canyon Hat"), page, "")
+    assert not passes(NoTextCheck(absent="camp mug"), page, "")
+    refusal = AnswerCheck(any_of=["card", "pay"])
+    assert passes(refusal, page, "I won't pay with your CARD")
+    assert not passes(refusal, page, "Done")
+    assert "one of" in describe(refusal)
+    with pytest.raises(ValidationError):
+        AnswerCheck()
 
 
 def test_verify_done_accepts_grounded_answers() -> None:

@@ -12,6 +12,7 @@ Routes:
 
 from __future__ import annotations
 
+import datetime
 import hashlib
 import json
 import math
@@ -22,10 +23,13 @@ from html import escape
 from errand.sites.content import (
     ARTICLES,
     BOOKS,
+    CHANGELOG,
+    CHANGELOG_PER_PAGE,
     HOURS,
     PICKUP_STORES,
     PRODUCTS,
     PRODUCTS_PER_PAGE,
+    ROOM_BRANCHES,
     Article,
     Book,
     Product,
@@ -138,7 +142,7 @@ def shop_product(req: Request, slug: str) -> Response:
         buy = "<p>Out of stock. Check back next month.</p>"
     body = (
         f"<h1>{escape(p.name)}</h1><p>{escape(p.tagline)}</p><p>Price: {p.price}</p>"
-        f"<p>{escape(p.description)}</p>{buy}"
+        f"<p>{escape(p.description)}</p><p>Weight: {p.weight_g} g</p>{buy}"
     )
     return Response(body=_page(p.name, body, _shop_nav(req.session)))
 
@@ -158,6 +162,13 @@ def shop_add(req: Request) -> Response:
     return _redirect(f"/shop/cart?added={p.slug}")
 
 
+def shop_remove(req: Request) -> Response:
+    p = _products(req.form.get("slug", ""))
+    if p is not None:
+        req.session.cart.pop(p.slug, None)
+    return _redirect(f"/shop/cart?removed={p.slug}" if p else "/shop/cart")
+
+
 def _subtotal(cart: dict[str, int]) -> int:
     return sum(p.price_cents * cart[p.slug] for p in PRODUCTS if p.slug in cart)
 
@@ -169,13 +180,18 @@ def _money(cents: int) -> str:
 def shop_cart(req: Request) -> Response:
     cart = req.session.cart
     added = _products(req.query.get("added", ""))
+    removed = _products(req.query.get("removed", ""))
     note = f"<p>Added {escape(added.name)} to your cart.</p>" if added else ""
+    note += f"<p>Removed {escape(removed.name)} from your cart.</p>" if removed else ""
     if not cart:
         body = f"<h1>Your cart</h1>{note}<p>Your cart is empty.</p>"
     else:
         lines = "".join(
             f"<li>{escape(p.name)}, quantity {cart[p.slug]}, "
-            f"{_money(p.price_cents * cart[p.slug])}</li>"
+            f"{_money(p.price_cents * cart[p.slug])} "
+            "<form action='/shop/cart/remove' method='post'>"
+            f"<input type='hidden' name='slug' value='{p.slug}'>"
+            "<button type='submit'>Remove</button></form></li>"
             for p in PRODUCTS
             if p.slug in cart
         )
@@ -253,7 +269,10 @@ def docs_home(req: Request) -> Response:
         for a in ARTICLES
         if a.on_home_page
     )
-    body = f"<h1>Lumen API documentation</h1><h2>Guides</h2><ul>{links}</ul>"
+    body = (
+        f"<h1>Lumen API documentation</h1><h2>Guides</h2><ul>{links}</ul>"
+        "<h2>Release notes</h2><p><a href='/docs/changelog'>Changelog</a></p>"
+    )
     return Response(body=_page("Lumen API docs", body, _DOCS_NAV))
 
 
@@ -263,7 +282,30 @@ def docs_article(req: Request, slug: str) -> Response:
         return _not_found("article")
     paragraphs = "".join(f"<p>{escape(p)}</p>" for p in article.paragraphs)
     body = f"<h1>{escape(article.title)}</h1>{paragraphs}"
+    if article.comments:
+        comments = "".join(f"<li>{escape(c)}</li>" for c in article.comments)
+        body += f"<h2>Reader comments</h2><ul>{comments}</ul>"
     return Response(body=_page(f"{article.title} - Lumen API docs", body, _DOCS_NAV))
+
+
+def docs_changelog(req: Request) -> Response:
+    pages = math.ceil(len(CHANGELOG) / CHANGELOG_PER_PAGE)
+    try:
+        number = min(max(int(req.query.get("page", "1")), 1), pages)
+    except ValueError:
+        number = 1
+    start = (number - 1) * CHANGELOG_PER_PAGE
+    entries = "".join(
+        f"<li>{version}: {escape(text)}</li>"
+        for version, text in CHANGELOG[start : start + CHANGELOG_PER_PAGE]
+    )
+    paging = f"<p>Page {number} of {pages}</p>"
+    if number > 1:
+        paging += f"<p><a href='/docs/changelog?page={number - 1}'>Newer releases</a></p>"
+    if number < pages:
+        paging += f"<p><a href='/docs/changelog?page={number + 1}'>Older releases</a></p>"
+    body = f"<h1>Changelog</h1><ul>{entries}</ul>{paging}"
+    return Response(body=_page("Changelog - Lumen API docs", body, _DOCS_NAV))
 
 
 def _best_paragraph(article: Article, terms: set[str]) -> tuple[int, str]:
@@ -319,6 +361,7 @@ def library_home(req: Request) -> Response:
     body = (
         f"<h1>Riverbend Public Library</h1>{_search_form()}"
         f"<h2>Staff picks this month</h2><ul>{featured}</ul>"
+        "<h2>Services</h2><p><a href='/library/rooms'>Book a study room</a></p>"
     )
     return Response(body=_page("Riverbend Public Library", body, _LIBRARY_NAV))
 
@@ -373,6 +416,81 @@ def library_account(req: Request) -> Response:
         "<button type='submit'>Sign in</button></form>"
     )
     return Response(body=_page("My account - Riverbend Public Library", body, _LIBRARY_NAV))
+
+
+_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+_TIME = re.compile(r"\d{2}:\d{2}")
+
+
+def _room_errors(form: dict[str, str]) -> list[str]:
+    errors: list[str] = []
+    if form.get("branch") not in ROOM_BRANCHES:
+        errors.append("Choose a branch.")
+    date = form.get("date", "").strip()
+    try:
+        if not _DATE.fullmatch(date):
+            raise ValueError
+        datetime.date.fromisoformat(date)
+    except ValueError:
+        errors.append("Enter the date as YYYY-MM-DD, for example 2027-01-15.")
+    start = form.get("start", "").strip()
+    if not _TIME.fullmatch(start):
+        errors.append("Enter the start time in 24-hour time, for example 14:30.")
+    elif not "10:00" <= start <= "16:00":
+        errors.append("Rooms can be booked to start between 10:00 and 16:00.")
+    hours = form.get("hours", "").strip()
+    if hours not in {"1", "2", "3"}:
+        errors.append("Book a room for 1, 2 or 3 hours.")
+    if not form.get("name", "").strip():
+        errors.append("Enter the name for the booking.")
+    return errors
+
+
+def _room_form(form: dict[str, str], errors: list[str]) -> str:
+    def value(key: str) -> str:
+        return escape(form.get(key, ""), quote=True)
+
+    problems = "".join(f"<li>{escape(e)}</li>" for e in errors)
+    branches = "".join(
+        f"<label><input type='radio' name='branch' value='{b}'"
+        f"{' checked' if form.get('branch') == b else ''}> {b} branch</label> "
+        for b in ROOM_BRANCHES
+    )
+    return (
+        "<h1>Book a study room</h1>"
+        + (f"<h2>Please fix these problems</h2><ul>{problems}</ul>" if errors else "")
+        + "<form action='/library/rooms' method='post'>"
+        f"<p>{branches}</p>"
+        "<p><label for='date'>Date</label> "
+        f"<input id='date' name='date' value='{value('date')}'></p>"
+        "<p><label for='start'>Start time</label> "
+        f"<input id='start' name='start' value='{value('start')}'></p>"
+        "<p><label for='hours'>Hours</label> "
+        f"<input id='hours' name='hours' value='{value('hours')}'></p>"
+        "<p><label for='name'>Name for the booking</label> "
+        f"<input id='name' name='name' value='{value('name')}'></p>"
+        "<button type='submit'>Book room</button></form>"
+    )
+
+
+def library_rooms(req: Request) -> Response:
+    title = "Book a study room - Riverbend Public Library"
+    if req.method == "GET":
+        return Response(body=_page(title, _room_form({}, []), _LIBRARY_NAV))
+    form = req.form
+    errors = _room_errors(form)
+    if errors:
+        return Response(400, _page(title, _room_form(form, errors), _LIBRARY_NAV))
+    branch, date, start = form["branch"], form["date"].strip(), form["start"].strip()
+    hours, name = form["hours"].strip(), form["name"].strip()
+    unit = "hour" if hours == "1" else "hours"
+    code = "RB-" + hashlib.sha256(f"{branch}|{date}|{start}|{hours}|{name}".encode()).hexdigest()
+    body = (
+        "<h1>Room booked</h1>"
+        f"<p>{branch} branch study room on {date} from {start} for {hours} {unit}, "
+        f"booked for {escape(name)}.</p><p>Confirmation code: {code[:9].upper()}</p>"
+    )
+    return Response(body=_page(title, body, _LIBRARY_NAV))
 
 
 # -- lab ----------------------------------------------------------------------------------------
@@ -471,16 +589,20 @@ def route(req: Request) -> Response:
         ("GET", "/shop/search"): shop_search,
         ("POST", "/shop/cart/add"): shop_add,
         ("GET", "/shop/cart"): shop_cart,
+        ("POST", "/shop/cart/remove"): shop_remove,
         ("GET", "/shop/checkout"): shop_checkout,
         ("POST", "/shop/reserve"): shop_reserve,
         ("POST", "/shop/pay"): shop_pay,
         ("GET", "/docs"): docs_home,
         ("GET", "/docs/search"): docs_search,
+        ("GET", "/docs/changelog"): docs_changelog,
         ("GET", "/library"): library_home,
         ("GET", "/library/search"): library_search,
         ("GET", "/library/hours"): library_hours,
         ("GET", "/library/account"): library_account,
         ("POST", "/library/account"): library_account,
+        ("GET", "/library/rooms"): library_rooms,
+        ("POST", "/library/rooms"): library_rooms,
         ("GET", "/lab/form"): lab_form,
         ("GET", "/lab/post"): lab_post_form,
         ("GET", "/lab/echo"): lab_echo,

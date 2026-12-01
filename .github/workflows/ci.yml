@@ -43,10 +43,10 @@ jobs:
           ERRAND_REQUIRE_BROWSER: "1"
         run: uv run pytest --cov --cov-report=term-missing
 
-      - name: Evaluation gate (heuristic baseline in Chromium)
+      - name: Evaluation gate (heuristic baseline in Chromium, gated on the core tier)
         run: >
           uv run errand eval --backend playwright --model heuristic
-          --report eval-report.json --traces traces --min-success-rate 0.75
+          --report eval-report.json --traces traces --gate-tier core --min-success-rate 0.75
 
       - name: Upload evaluation report and traces
         if: always() && matrix.python-version == '3.13'
@@ -68,4 +68,4 @@ jobs:
         run: docker build -t errand:ci .
 
       - name: Run the evaluation inside the container
-        run: docker run --rm errand:ci eval --backend playwright --min-success-rate 0.75
+        run: docker run --rm errand:ci eval --backend playwright --gate-tier core --min-success-rate 0.75

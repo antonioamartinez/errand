@@ -1,11 +1,12 @@
 # Scores Claude on the bundled task set in Chromium. Runs only when started by hand
 # (Actions > claude-eval > Run workflow) because every step is a paid API call.
 #
-# Cost: one Claude Opus 5.5 call per agent step at low effort. The 13 tasks allow at most
-# 15 steps each, so a full run makes at most 195 calls; a typical run makes 30 to 60.
-# Each call sends about 1,000 input tokens (the system prompt is cached) and most of its
-# cost is output and thinking. Expect roughly $1 to $2 for a full run, and under $10 even
-# if every task used all 15 steps.
+# Cost: one Claude Opus 5.5 call per agent step at low effort. There are 23 tasks (13 core,
+# 10 hard); most allow 15 steps and two allow 20, so a full run makes at most 355 calls. A
+# typical run should make roughly 60 to 120. Each call sends about 1,000 input tokens (the
+# system prompt is cached) and most of its cost is output and thinking. Expect roughly $2 to
+# $4 for a full run, and under $15 even if every task used every step. Pick one tier to
+# spend less.
 #
 # Needs the repository secret ANTHROPIC_API_KEY.
 name: claude-eval
@@ -19,8 +20,13 @@ on:
       effort:
         description: "Effort: low, medium or high (higher costs more)"
         default: low
+      tier:
+        description: "Tier to run: all, core (13 tasks) or hard (10 tasks)"
+        default: all
+        type: choice
+        options: [all, core, hard]
       only:
-        description: "Comma-separated task ids (blank runs all 13)"
+        description: "Comma-separated task ids (blank runs the whole tier)"
         default: ""
 
 permissions:
@@ -63,10 +69,12 @@ jobs:
           MODEL: ${{ inputs.model }}
           EFFORT: ${{ inputs.effort }}
           ONLY: ${{ inputs.only }}
+          TIER: ${{ inputs.tier }}
         run: |
           args=(--backend playwright --model "$MODEL" --effort "$EFFORT"
                 --report claude-eval.json --traces traces)
           if [ -n "$ONLY" ]; then args+=(--only "$ONLY"); fi
+          if [ "$TIER" != "all" ]; then args+=(--tier "$TIER"); fi
           uv run errand eval "${args[@]}"
 
       - name: Summary

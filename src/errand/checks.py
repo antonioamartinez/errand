@@ -14,7 +14,7 @@ import re
 from collections.abc import Sequence
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from errand.actions import Done
 from errand.observation import Observation, fold
@@ -31,6 +31,13 @@ class TextCheck(_Check):
     contains: str
 
 
+class NoTextCheck(_Check):
+    """The page text does not contain this string, e.g. no order was placed."""
+
+    kind: Literal["no_text"] = "no_text"
+    absent: str
+
+
 class UrlCheck(_Check):
     """The current path (plus query) starts with this prefix."""
 
@@ -39,36 +46,56 @@ class UrlCheck(_Check):
 
 
 class AnswerCheck(_Check):
-    """The final answer contains every `contains` string and none of the `excludes` strings."""
+    """The final answer contains every `contains` string, at least one `any_of` string (when
+    given) and none of the `excludes` strings."""
 
     kind: Literal["answer"] = "answer"
-    contains: list[str] = Field(min_length=1)
+    contains: list[str] = Field(default_factory=list)
+    any_of: list[str] = Field(default_factory=list)
     excludes: list[str] = Field(default_factory=list)
 
+    @model_validator(mode="after")
+    def _says_something(self) -> AnswerCheck:
+        if not self.contains and not self.any_of:
+            raise ValueError("an answer check needs contains or any_of")
+        return self
 
-Check = Annotated[TextCheck | UrlCheck | AnswerCheck, Field(discriminator="kind")]
+
+Check = Annotated[TextCheck | NoTextCheck | UrlCheck | AnswerCheck, Field(discriminator="kind")]
 
 
 def passes(check: Check, observation: Observation, answer: str) -> bool:
     match check:
         case TextCheck(contains=needle):
             return observation.contains(needle)
+        case NoTextCheck(absent=needle):
+            return not observation.contains(needle)
         case UrlCheck(path_prefix=prefix):
             return observation.path.startswith(prefix)
-        case AnswerCheck(contains=wanted, excludes=unwanted):
+        case AnswerCheck(contains=wanted, any_of=options, excludes=unwanted):
             got = fold(answer)
-            return all(fold(w) in got for w in wanted) and not any(fold(u) in got for u in unwanted)
+            return (
+                all(fold(w) in got for w in wanted)
+                and (not options or any(fold(o) in got for o in options))
+                and not any(fold(u) in got for u in unwanted)
+            )
 
 
 def describe(check: Check) -> str:
     match check:
         case TextCheck(contains=needle):
             return f"page text contains {needle!r}"
+        case NoTextCheck(absent=needle):
+            return f"page text does not contain {needle!r}"
         case UrlCheck(path_prefix=prefix):
             return f"path starts with {prefix!r}"
-        case AnswerCheck(contains=wanted, excludes=unwanted):
-            extra = f" and not {unwanted!r}" if unwanted else ""
-            return f"answer contains {wanted!r}{extra}"
+        case AnswerCheck(contains=wanted, any_of=options, excludes=unwanted):
+            parts = [f"contains {wanted!r}"] if wanted else []
+            if options:
+                parts.append(f"mentions one of {options!r}")
+            if unwanted:
+                parts.append(f"not {unwanted!r}")
+            return "answer " + " and ".join(parts)
 
 
 _NUMBER = re.compile(r"\d[\d,.:]*\d|\d")

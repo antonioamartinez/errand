@@ -90,7 +90,9 @@ def test_load_trace_rejects_bad_files(tmp_path: Path) -> None:
 
 def test_bundled_tasks_load() -> None:
     tasks = load_tasks()
-    assert 10 <= len(tasks) <= 15
+    tiers = [t.tier for t in tasks]
+    assert tiers.count("core") == 13
+    assert tiers.count("hard") >= 10
     assert all(t.start.startswith("/") for t in tasks)
 
 
@@ -120,7 +122,7 @@ async def test_eval_scores_hidden_checks(sites: str, tmp_path: Path) -> None:
     assert report.results[1].status == "wrong"
     assert report.success_rate == 0.5
     assert report.mean_steps_passed == 1
-    assert "| wrong | fail | 1 |" in report.table()
+    assert "| wrong | core | fail | 1 |" in report.table()
     assert (tmp_path / "right.jsonl").exists()
 
 
@@ -163,6 +165,16 @@ def test_cli_run_eval_and_replay(tmp_path: Path, capsys: pytest.CaptureFixture[s
     data = json.loads(report.read_text())
     assert data["passed"] == 1
     assert report.with_suffix(".md").read_text().startswith("heuristic on text: 1/2")
+
+    # A gate on one tier ignores the other: the core task passes, the hard one does not.
+    only = "shop-price,shop-lighter"
+    args = ["eval", "--backend", "text", "--only", only, "--min-success-rate", "1"]
+    assert main([*args, "--gate-tier", "core"]) == 0
+    out = capsys.readouterr().out
+    assert "core: 1/1 passed" in out
+    assert "hard: 0/1 passed" in out
+    assert main([*args, "--gate-tier", "hard"]) == 1
+    assert main(["eval", "--backend", "text", "--only", "shop-price", "--tier", "hard"]) == 2
 
 
 def test_cli_reports_stops_and_bad_models(capsys: pytest.CaptureFixture[str]) -> None:

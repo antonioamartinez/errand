@@ -74,12 +74,16 @@ async def _eval(args: argparse.Namespace) -> int:
     if args.only:
         wanted = set(args.only.split(","))
         tasks = [t for t in tasks if t.id in wanted]
+    if args.tier:
+        tasks = [t for t in tasks if t.tier == args.tier]
+    if not tasks:
+        raise ValueError("no tasks match --only and --tier")
     backend_name: BackendName = args.backend
 
     def show(r: TaskResult) -> None:
         mark = "pass" if r.success else "FAIL"
         detail = "" if r.success else f"  ({r.reason or '; '.join(r.failed_checks)})"
-        print(f"{mark}  {r.id:<22} {r.steps:>2} steps{detail}", flush=True)
+        print(f"{mark}  {r.tier:<4} {r.id:<24} {r.steps:>2} steps{detail}", flush=True)
 
     with serve_sites() as base:
         async with open_backend(backend_name, headless=not args.headed) as backend:
@@ -97,12 +101,18 @@ async def _eval(args: argparse.Namespace) -> int:
         Path(args.report).with_suffix(".md").write_text(
             f"{report.summary()}\n\n{report.table()}\n", encoding="utf-8"
         )
-    if args.min_success_rate is not None and report.success_rate < args.min_success_rate:
-        print(
-            f"success rate {report.success_rate:.0%} is below the gate {args.min_success_rate:.0%}",
-            file=sys.stderr,
-        )
-        return 1
+    if args.min_success_rate is not None:
+        gated = report.tier(args.gate_tier) if args.gate_tier else None
+        rate = gated.success_rate if gated else report.success_rate
+        scope = f"{args.gate_tier} tier " if gated else ""
+        if args.gate_tier and gated is None:
+            raise ValueError(f"no {args.gate_tier} tasks ran, so the gate cannot be checked")
+        if rate < args.min_success_rate:
+            print(
+                f"{scope}success rate {rate:.0%} is below the gate {args.min_success_rate:.0%}",
+                file=sys.stderr,
+            )
+            return 1
     return 0
 
 
@@ -141,7 +151,11 @@ def build_parser() -> argparse.ArgumentParser:
     ev.add_argument("--only", help="comma-separated task ids")
     ev.add_argument("--report", help="write the report as JSON (and a .md table next to it)")
     ev.add_argument("--traces", help="write one trace per task into this directory")
+    ev.add_argument("--tier", choices=["core", "hard"], help="run only this tier")
     ev.add_argument("--min-success-rate", type=float, help="exit 1 below this rate (0 to 1)")
+    ev.add_argument(
+        "--gate-tier", choices=["core", "hard"], help="apply --min-success-rate to one tier only"
+    )
     _add_common(ev)
 
     rp = sub.add_parser("replay", help="re-run a trace and check every step matches")

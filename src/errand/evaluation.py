@@ -12,6 +12,7 @@ import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from statistics import mean
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -25,6 +26,9 @@ from errand.trace import TraceWriter
 DEFAULT_TASKS = Path(__file__).resolve().parent / "data" / "tasks.jsonl"
 
 
+Tier = Literal["core", "hard"]
+
+
 class EvalTask(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -33,11 +37,13 @@ class EvalTask(BaseModel):
     start: str  # a path on the bundled sites, e.g. /shop
     checks: list[Check] = Field(min_length=1)
     max_steps: int = 15
+    tier: Tier = "core"
     note: str = ""
 
 
 class TaskResult(BaseModel):
     id: str
+    tier: Tier = "core"
     goal: str
     success: bool
     status: str
@@ -49,6 +55,32 @@ class TaskResult(BaseModel):
     seconds: float
 
 
+class TierScore(BaseModel):
+    tier: str
+    tasks: int
+    passed: int
+    success_rate: float
+    mean_steps_passed: float | None
+
+    def line(self) -> str:
+        steps = f"{self.mean_steps_passed:.1f}" if self.mean_steps_passed is not None else "n/a"
+        return (
+            f"  {self.tier}: {self.passed}/{self.tasks} passed ({self.success_rate:.0%}), "
+            f"mean steps on passed tasks {steps}"
+        )
+
+
+def score(tier: str, results: Sequence[TaskResult]) -> TierScore:
+    passed = [r for r in results if r.success]
+    return TierScore(
+        tier=tier,
+        tasks=len(results),
+        passed=len(passed),
+        success_rate=len(passed) / len(results) if results else 0.0,
+        mean_steps_passed=mean(r.steps for r in passed) if passed else None,
+    )
+
+
 class Report(BaseModel):
     model: str
     backend: str
@@ -57,26 +89,34 @@ class Report(BaseModel):
     success_rate: float
     mean_steps_passed: float | None
     mean_steps_all: float
+    tiers: list[TierScore] = Field(default_factory=list)
     results: list[TaskResult]
+
+    def tier(self, name: str) -> TierScore | None:
+        return next((t for t in self.tiers if t.tier == name), None)
 
     def table(self) -> str:
         lines = [
-            "| Task | Result | Steps | Why it failed |",
-            "| --- | --- | --- | --- |",
+            "| Task | Tier | Result | Steps | Why it failed |",
+            "| --- | --- | --- | --- | --- |",
         ]
         for r in self.results:
             why = "" if r.success else (r.reason or "; ".join(r.failed_checks))
             why = why.replace("|", "/")
-            lines.append(f"| {r.id} | {'pass' if r.success else 'fail'} | {r.steps} | {why} |")
+            result = "pass" if r.success else "fail"
+            lines.append(f"| {r.id} | {r.tier} | {result} | {r.steps} | {why} |")
         return "\n".join(lines)
 
     def summary(self) -> str:
         steps = f"{self.mean_steps_passed:.1f}" if self.mean_steps_passed is not None else "n/a"
-        return (
+        head = (
             f"{self.model} on {self.backend}: {self.passed}/{self.tasks} passed "
             f"({self.success_rate:.0%}), mean steps on passed tasks {steps}, "
             f"mean steps overall {self.mean_steps_all:.1f}"
         )
+        if len(self.tiers) < 2:
+            return head
+        return "\n".join([head, *(t.line() for t in self.tiers)])
 
 
 def load_tasks(path: Path = DEFAULT_TASKS) -> list[EvalTask]:
@@ -126,6 +166,7 @@ async def run_task(
     )
     return TaskResult(
         id=task.id,
+        tier=task.tier,
         goal=task.goal,
         success=result.succeeded and not failed,
         status=result.status if not failed else "wrong",
@@ -168,6 +209,10 @@ async def run_eval(
         success_rate=len(passed) / len(results) if results else 0.0,
         mean_steps_passed=mean(r.steps for r in passed) if passed else None,
         mean_steps_all=mean(r.steps for r in results) if results else 0.0,
+        tiers=[
+            score(tier, [r for r in results if r.tier == tier])
+            for tier in dict.fromkeys(r.tier for r in results)
+        ],
         results=results,
     )
 

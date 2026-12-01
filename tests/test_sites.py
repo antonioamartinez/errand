@@ -63,3 +63,45 @@ def test_errors(client: httpx.Client) -> None:
     assert client.get("/nope").status_code == 404
     assert client.post("/shop").status_code == 404
     assert client.request("PUT", "/shop").status_code == 501
+
+
+def test_cart_remove(client: httpx.Client) -> None:
+    client.post("/shop/cart/add", data={"slug": "camp-mug", "qty": "2"})
+    client.post("/shop/cart/add", data={"slug": "canyon-hat"})
+    cart = client.post("/shop/cart/remove", data={"slug": "canyon-hat"}).text
+    assert "Removed Canyon Hat from your cart." in cart
+    assert "Canyon Hat, quantity" not in cart
+    assert "Subtotal: $24.00" in cart
+
+
+def test_docs_changelog_pages(client: httpx.Client) -> None:
+    assert "/docs/changelog" in client.get("/docs").text
+    first = client.get("/docs/changelog").text
+    assert "Page 1 of 3" in first
+    assert "v2.4" not in first
+    assert "retried 8 times" in client.get("/docs/changelog", params={"page": "2"}).text
+    last = client.get("/docs/changelog", params={"page": "99"}).text
+    assert "Page 3 of 3" in last
+    assert "Older releases" not in last
+    assert "Reader comments" in client.get("/docs/timeouts").text
+
+
+def test_room_booking_validates_and_keeps_what_was_typed(client: httpx.Client) -> None:
+    assert "/library/rooms" in client.get("/library").text
+    form = {"branch": "Riverside", "date": "March 3, 2027", "start": "3 PM", "hours": "2"}
+    bad = client.post("/library/rooms", data={**form, "name": ""})
+    assert bad.status_code == 400
+    for message in ("YYYY-MM-DD", "24-hour time", "Enter the name"):
+        assert message in bad.text
+    assert "value='March 3, 2027'" in bad.text
+    assert "value='Riverside' checked" in bad.text
+    late = client.post(
+        "/library/rooms", data={**form, "date": "2027-02-30", "start": "18:00", "name": "A"}
+    )
+    assert "YYYY-MM-DD" in late.text
+    assert "between 10:00 and 16:00" in late.text
+    good = client.post(
+        "/library/rooms", data={**form, "date": "2027-03-03", "start": "15:00", "name": "Sam Lee"}
+    )
+    assert good.status_code == 200
+    assert "Riverside branch study room on 2027-03-03 from 15:00 for 2 hours" in good.text
