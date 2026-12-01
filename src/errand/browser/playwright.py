@@ -98,6 +98,7 @@ class PlaywrightPage:
         self._page = page
         self._timeout = action_timeout_ms
         self._allowed = allowed_origins
+        self._last_good: str | None = None
         self._status = 200
         page.on("response", self._on_response)
 
@@ -115,6 +116,9 @@ class PlaywrightPage:
     async def observe(self) -> Observation:
         # A navigation can still be settling (a redirect, or going back after a blocked
         # request); its old document disappears mid-snapshot. Wait for the new one and retry.
+        # The model is never shown a page outside the allowed origins, even if an error page
+        # committed after the action that caused it had already returned.
+        await self._return_inside()
         for attempt in range(3):
             try:
                 await self._page.wait_for_load_state("load", timeout=self._timeout)
@@ -124,6 +128,8 @@ class PlaywrightPage:
             except PlaywrightError as exc:
                 if attempt == 2 or "context was destroyed" not in str(exc):
                     raise ActionError(f"could not read the page: {_first_line(exc)}") from exc
+        if origin_of(self._page.url) in self._allowed:
+            self._last_good = self._page.url
         return Observation(
             url=self._page.url,
             title=title,
@@ -158,11 +164,16 @@ class PlaywrightPage:
     async def _return_inside(self) -> str | None:
         """If the page ended up outside the allowed origins (including Chromium's own error
         page after the request guard aborted a navigation), go back. Returns the bad URL."""
+        with suppress(PlaywrightError):
+            await self._page.wait_for_load_state("load", timeout=self._timeout)
         url = self._page.url
         if origin_of(url) in self._allowed:
             return None
         with suppress(PlaywrightError):
             await self._page.go_back(wait_until="load", timeout=self._timeout)
+        if origin_of(self._page.url) not in self._allowed and self._last_good:
+            with suppress(PlaywrightError):
+                await self._page.goto(self._last_good, wait_until="load", timeout=self._timeout)
         return url
 
     async def _stay_inside(self) -> None:
