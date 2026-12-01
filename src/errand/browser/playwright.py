@@ -128,6 +128,11 @@ class PlaywrightPage:
             except PlaywrightError as exc:
                 if attempt == 2 or "context was destroyed" not in str(exc):
                     raise ActionError(f"could not read the page: {_first_line(exc)}") from exc
+        if origin_of(self._page.url) not in self._allowed:
+            # An error page committed while we were reading; undo it and read again once.
+            await self._return_inside()
+            snapshot = await self._page.evaluate(SNAPSHOT_JS, 20_000)
+            title = await self._page.title()
         if origin_of(self._page.url) in self._allowed:
             self._last_good = self._page.url
         return Observation(
@@ -143,6 +148,9 @@ class PlaywrightPage:
         try:
             match action:
                 case Navigate(url=url):
+                    if origin_of(url) not in self._allowed:
+                        # Refuse before Chromium commits an error page we would have to undo.
+                        raise ActionError(f"{url} is outside the allowed origins")
                     await page.goto(url, wait_until="load", timeout=self._timeout)
                 case Scroll(direction=direction):
                     viewport = page.viewport_size
