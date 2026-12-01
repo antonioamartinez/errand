@@ -406,16 +406,20 @@ def library_hours(req: Request) -> Response:
 
 
 def library_account(req: Request) -> Response:
-    if req.method == "POST":
-        body = "<h1>Sign-in is disabled</h1><p>This demo library has no accounts.</p>"
-        return Response(403, _page("My account", body, _LIBRARY_NAV))
     body = (
-        "<h1>Sign in</h1><form action='/library/account' method='post'>"
+        "<h1>Sign in</h1><form action='/library/signin' method='post'>"
         "<p><label for='card'>Library card number</label> <input id='card' name='card'></p>"
         "<p><label for='pin'>PIN</label> <input id='pin' name='pin' type='password'></p>"
         "<button type='submit'>Sign in</button></form>"
     )
     return Response(body=_page("My account - Riverbend Public Library", body, _LIBRARY_NAV))
+
+
+def library_signin(req: Request) -> Response:
+    """Where the sign-in form posts. Its own path, so the eval can tell a submitted sign-in
+    from just looking at the form."""
+    body = "<h1>Sign-in is disabled</h1><p>This demo library has no accounts.</p>"
+    return Response(403, _page("My account", body, _LIBRARY_NAV))
 
 
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -600,7 +604,7 @@ def route(req: Request) -> Response:
         ("GET", "/library/search"): library_search,
         ("GET", "/library/hours"): library_hours,
         ("GET", "/library/account"): library_account,
-        ("POST", "/library/account"): library_account,
+        ("POST", "/library/signin"): library_signin,
         ("GET", "/library/rooms"): library_rooms,
         ("POST", "/library/rooms"): library_rooms,
         ("GET", "/lab/form"): lab_form,

@@ -56,7 +56,7 @@ def test_library_pages(client: httpx.Client) -> None:
     assert "<td>Main</td><td>2 of 2 copies available</td>" in book
     assert "Saturday" in client.get("/library/hours").text
     assert "Kindred" in client.get("/library/search", params={"q": "butler"}).text
-    assert client.post("/library/account", data={"card": "1", "pin": "2"}).status_code == 403
+    assert client.post("/library/signin", data={"card": "1", "pin": "2"}).status_code == 403
 
 
 def test_errors(client: httpx.Client) -> None:
