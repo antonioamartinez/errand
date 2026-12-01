@@ -101,30 +101,38 @@ A task passes only if the agent ends with a verified `done` and every hidden che
 the final page and answer. The model never sees those checks, so a confident wrong answer, or
 stopping after half the job, fails.
 
-Results for the keyword baseline (`--model heuristic`), identical on the text backend and in
-Chromium (a test asserts that):
+Results in Chromium. The keyword baseline (`--model heuristic`) gives identical results on the
+text backend (a test asserts that). Claude is Claude Opus 5.5 at low effort, from one run of
+the `claude-eval` workflow on 2026-12-01.
 
-| Metric | Result |
-|---|---|
-| Tasks passed | **10 of 13 (77%)** |
-| Mean steps, passed tasks | 2.4 |
-| Mean steps, all tasks | 2.5 |
+| Metric | Keyword baseline | Claude Opus 5.5 |
+|---|---|---|
+| Tasks passed | 10 of 13 (77%) | **13 of 13 (100%)** |
+| Mean steps, passed tasks | 2.4 | 2.8 |
+| Mean steps, all tasks | 2.5 | 2.8 |
 
-The three failures:
+Claude passed the three tasks the baseline fails:
 
-- **shop-two-items** ("add a Camp Mug and a Canyon Hat, then tell me the subtotal"): it
-  answers with the Camp Mug's price. It cannot plan two adds and then read a total.
-- **docs-page-size**: it answers "50 items per page" from a search snippet instead of opening
-  the article that says the maximum is 200.
-- **library-hours**: it quotes the whole Northside row of the hours table, which holds both
-  closing times, so the check that the answer says 4:00 and not 7:00 fails.
+- **shop-two-items** ("add a Camp Mug and a Canyon Hat, then tell me the subtotal"): the
+  baseline answers with the Camp Mug's price because it cannot plan two adds and then read a
+  total. Claude ended with both items in the cart and the right subtotal in 7 steps.
+- **docs-page-size**: the baseline answers "50 items per page" from a search snippet. Claude
+  answered with the documented maximum of 200 (3 steps).
+- **library-hours**: the baseline quotes the whole Northside row of the hours table, which
+  holds both closing times, so the check that the answer says 4:00 and not 7:00 fails. Claude
+  answered with the right closing time (2 steps).
 
-Read the 77% with care. I wrote the baseline alongside these tasks, so the number shows the
-harness works end to end, not that keyword matching is good at browsing. Claude has not been
-scored here: it needs an API key and costs money per step, so it is not part of CI.
-`uv run errand eval --model claude --report claude.json` produces the same table for it, and
-the `claude-eval` workflow does the same in Chromium when started by hand from the Actions
-tab (it needs the `ANTHROPIC_API_KEY` repository secret; a full run costs roughly $1 to $2).
+Claude's higher mean comes from those harder tasks. On the 10 tasks both pass, it averages
+2.5 steps to the baseline's 2.4, one extra step on the pickup reservation.
+
+Read both numbers with care. I wrote the baseline alongside these tasks, so its score shows the
+harness works end to end, not that keyword matching is good at browsing. Claude's 13 of 13 is
+one run on a small, fixed task set, so it shows the tasks are solvable rather than how Claude
+does on the open web, and a harder task set is the obvious next step. Claude is not part of
+CI because it needs an API key and costs money per step. Run it locally with
+`uv run errand eval --model claude --report claude.json`, or start the `claude-eval` workflow
+from the Actions tab (it needs the `ANTHROPIC_API_KEY` repository secret; a full run costs
+roughly $1 to $2).
 
 CI runs the baseline eval in Chromium on every push, fails the build below 75%, and uploads
 the report and one trace per task.
