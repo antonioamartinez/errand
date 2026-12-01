@@ -21,7 +21,9 @@ ENV PATH="/app/.venv/bin:${PATH}" \
     PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
     PYTHONUNBUFFERED=1
 COPY --from=build /app/.venv /app/.venv
-RUN playwright install --with-deps chromium \
+# Playwright's bundled Node needs libatomic1, which python:slim does not ship.
+RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 \
+    && playwright install --with-deps chromium \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --create-home --uid 10001 app
 WORKDIR /app
