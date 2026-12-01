@@ -122,7 +122,9 @@ The three failures:
 Read the 77% with care. I wrote the baseline alongside these tasks, so the number shows the
 harness works end to end, not that keyword matching is good at browsing. Claude has not been
 scored here: it needs an API key and costs money per step, so it is not part of CI.
-`uv run errand eval --model claude --report claude.json` produces the same table for it.
+`uv run errand eval --model claude --report claude.json` produces the same table for it, and
+the `claude-eval` workflow does the same in Chromium when started by hand from the Actions
+tab (it needs the `ANTHROPIC_API_KEY` repository secret; a full run costs roughly $1 to $2).
 
 CI runs the baseline eval in Chromium on every push, fails the build below 75%, and uploads
 the report and one trace per task.
