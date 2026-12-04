@@ -17,13 +17,17 @@ from playwright.async_api import Page, Playwright, Response, Route, async_playwr
 
 from errand.actions import Click, Navigate, Scroll, Type
 from errand.browser.base import ActionError
-from errand.observation import Element, Observation, normalize_text, origin_of
+from errand.observation import (
+    Element,
+    Observation,
+    is_sensitive_field,
+    normalize_text,
+    origin_of,
+)
 
 SNAPSHOT_JS = r"""
 (maxText) => {
   const clean = (s) => (s || "").replace(/\s+/g, " ").trim();
-  const SENSITIVE = ["cc-number", "cc-csc", "cc-exp", "current-password", "new-password",
-                     "one-time-code"];
   const TEXT = ["text", "email", "search", "tel", "url", "password", ""];
   const roleOf = (el) => {
     const tag = el.tagName.toLowerCase();
@@ -81,14 +85,28 @@ SNAPSHOT_JS = r"""
       value: typable ? el.value : null,
       checked: role === "checkbox" || role === "radio" ? el.checked : null,
       disabled: !!el.disabled,
-      sensitive: el.type === "password" ||
-        SENSITIVE.includes((el.getAttribute("autocomplete") || "").toLowerCase()),
+      // Raw facts; Python decides with the same rule as the text backend.
+      field: typable ? {
+        type: (el.getAttribute("type") || "").toLowerCase(),
+        autocomplete: el.getAttribute("autocomplete") || "",
+        hints: [el.getAttribute("name") || "", el.id || "", nameOf(el, role)],
+      } : null,
       href: role === "link" ? el.href : null,
     });
   }
   return { elements, text: (document.body ? document.body.innerText : "").slice(0, maxText) };
 }
 """
+
+
+def _element(raw: dict[str, object]) -> Element:
+    field = raw.pop("field", None)
+    sensitive = isinstance(field, dict) and is_sensitive_field(
+        str(field.get("type", "")),
+        str(field.get("autocomplete", "")),
+        [str(h) for h in field.get("hints", [])],
+    )
+    return Element.model_validate({**raw, "sensitive": sensitive})
 
 
 class PlaywrightPage:
@@ -138,7 +156,7 @@ class PlaywrightPage:
         return Observation(
             url=self._page.url,
             title=title,
-            elements=tuple(Element.model_validate(e) for e in snapshot["elements"]),
+            elements=tuple(_element(e) for e in snapshot["elements"]),
             text=normalize_text(snapshot["text"]),
             status=self._status,
         )

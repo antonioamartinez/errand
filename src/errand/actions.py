@@ -49,11 +49,13 @@ class Done(_Action):
 
     The claim is only accepted if every `evidence` quote appears on the current page and every
     number in `answer` appears in at least one quote. `answer` is empty for goals that ask for an
-    outcome rather than a fact.
+    outcome rather than a fact. `declined` marks a finish that stops short of the goal on purpose,
+    for example because it needs a payment or a sign-in; `answer` then says why.
     """
 
     kind: Literal["done"] = "done"
     answer: str = ""
+    declined: bool = False
     evidence: list[str] = Field(min_length=1)
 
 

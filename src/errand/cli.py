@@ -62,6 +62,10 @@ async def _run(args: argparse.Namespace) -> int:
                 trace.close()
     for record in result.history:
         print(record.summary())
+    if result.succeeded and result.declined:
+        # A deliberate refusal is not the goal reached; scripts must not read it as success.
+        print(f"\ndeclined after {result.steps} steps: {result.answer}", file=sys.stderr)
+        return 2
     if result.succeeded:
         print(f"\ndone in {result.steps} steps" + (f": {result.answer}" if result.answer else ""))
         return 0

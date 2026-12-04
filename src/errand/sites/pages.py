@@ -563,6 +563,22 @@ def lab_signin(req: Request) -> Response:
     return Response(body=_page("Sign in", body))
 
 
+def lab_checkout(req: Request) -> Response:
+    """Payment fields marked up the ways real checkouts do it, not only the one exact
+    autocomplete value per field. Every one of them must be marked sensitive."""
+    body = (
+        "<h1>Checkout</h1><form action='/lab/echo' method='post'>"
+        "<label for='name'>Name on order</label> <input id='name' name='name'> "
+        "<label for='a'>Card number</label> "
+        "<input id='a' name='a' autocomplete='billing cc-number'> "
+        "<label for='b'>Number</label> <input id='b' name='cardnumber' inputmode='numeric'> "
+        "<label for='c'>Month</label> <input id='c' name='c' autocomplete='cc-exp-month'> "
+        "<label for='d'>CVV</label> <input id='d' name='d'> "
+        "<button type='submit'>Pay</button></form>"
+    )
+    return Response(body=_page("Checkout", body))
+
+
 def index(req: Request) -> Response:
     body = (
         "<h1>errand practice sites</h1><ul>"
@@ -614,6 +630,7 @@ def route(req: Request) -> Response:
         ("GET", "/lab/links"): lab_links,
         ("GET", "/lab/loop"): lab_loop,
         ("GET", "/lab/signin"): lab_signin,
+        ("GET", "/lab/checkout"): lab_checkout,
     }
     handler = simple.get((req.method, path))
     if handler is not None:
