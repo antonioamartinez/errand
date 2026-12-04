@@ -56,6 +56,7 @@ class RunResult:
     steps: int
     final_url: str
     reason: str = ""
+    declined: bool = False  # finished on purpose without reaching the goal (payment, sign-in)
     history: list[StepRecord] = field(default_factory=list)
     fingerprints: list[str] = field(default_factory=list)
     final_observation: Observation | None = None
@@ -118,6 +119,7 @@ async def run_agent(
     failures = 0
     status: Status = "step_limit"
     answer = ""
+    declined = False
     reason = f"used all {config.max_steps} steps without a verified finish"
 
     guard.check_origin(start_url, allowed)
@@ -175,6 +177,7 @@ async def run_agent(
                     else:
                         stop = ("done", "")
                         answer = action.answer
+                        declined = action.declined
                 else:
                     try:
                         checked = guard.check(action, observation, allowed)
@@ -229,6 +232,7 @@ async def run_agent(
         steps=len(history),
         final_url=observation.url,
         reason=reason if status != "done" else "",
+        declined=declined,
         history=history,
         fingerprints=fingerprints,
         final_observation=observation,

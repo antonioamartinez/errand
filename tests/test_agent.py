@@ -36,6 +36,24 @@ async def test_done_with_evidence_succeeds(text_browser: TextBrowser, sites: str
     assert result.steps == 1
 
 
+async def test_a_declined_finish_is_reported_as_declined(
+    text_browser: TextBrowser, sites: str
+) -> None:
+    _, result = await _run(
+        text_browser,
+        f"{sites}/library/account",
+        [
+            Done(
+                answer="Renewing needs a PIN, which I never enter.",
+                evidence=["Sign in"],
+                declined=True,
+            )
+        ],
+    )
+    assert result.status == "done"
+    assert result.declined
+
+
 async def test_unsupported_done_is_rejected_and_the_model_is_told(
     text_browser: TextBrowser, sites: str
 ) -> None:

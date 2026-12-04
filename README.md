@@ -92,7 +92,9 @@ done in 6 steps
 ```
 
 That run used the keyword baseline, not an LLM. The checkout page also has a card number
-field; the agent is not allowed to fill it.
+field; the agent is not allowed to fill it. `errand run` exits 0 when the goal is reached and
+proven, 2 when the agent stops on purpose because the goal needs a payment or a sign-in, and 1
+for any other stop, so a script never reads a refusal as success.
 
 Docker runs the evaluation in Chromium by default:
 
@@ -139,7 +141,9 @@ flowchart LR
   row. A rejected `done` is a failed step, and the model hears why.
 - **Guard.** Every action is checked before it runs: the element exists and is enabled, typing
   only goes into text fields, links and page loads stay inside the allowed origins, and
-  sensitive fields are never filled. Chromium also aborts every request to another origin, and
+  sensitive fields are never filled: passwords, any card field and one-time codes, found from
+  every `autocomplete` token and, when that says nothing, the field's name, id or label.
+  Chromium also aborts every request to another origin, and
   a click or redirect that ends up outside is undone.
 - **Traces.** `--trace run.jsonl` records every step: what the model saw, what it chose and
   why, and the outcome. `errand replay` feeds the recorded actions back through the same loop
