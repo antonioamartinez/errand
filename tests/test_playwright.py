@@ -38,6 +38,7 @@ PAGES = [
     "/lab/post",
     "/lab/links",
     "/lab/signin",
+    "/lab/checkout",
     "/lab/missing",
 ]
 

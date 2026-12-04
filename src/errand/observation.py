@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections.abc import Iterable
 from typing import Literal
 from urllib.parse import urlsplit
 
@@ -37,6 +38,29 @@ def fold(text: str) -> str:
 def path_of(url: str) -> str:
     parts = urlsplit(url)
     return parts.path + (f"?{parts.query}" if parts.query else "")
+
+
+_SENSITIVE_AUTOCOMPLETE_TOKENS = frozenset({"current-password", "new-password", "one-time-code"})
+# Names, ids and labels that mark a credential or payment field when autocomplete is missing.
+# Deliberately broad: refusing to type into a harmless field costs one step, typing a card
+# number into a payment field cannot be undone.
+_SENSITIVE_HINT = re.compile(
+    r"card|cc-?num|cvv|cvc|csc|security code|expir|passw|passcode|one[- ]?time|otp|\bpin\b",
+    re.IGNORECASE,
+)
+
+
+def is_sensitive_field(input_type: str, autocomplete: str, hints: Iterable[str]) -> bool:
+    """True for a field the agent must never type into: passwords, payment card details and
+    one-time codes. `autocomplete` is split into tokens, so section and billing/shipping
+    prefixes such as "billing cc-number" still match, and every cc-* token counts. `hints` are
+    the field's name, id and label, checked when autocomplete says nothing."""
+    if input_type.lower() == "password":
+        return True
+    for token in autocomplete.lower().split():
+        if token.startswith("cc-") or token in _SENSITIVE_AUTOCOMPLETE_TOKENS:
+            return True
+    return any(_SENSITIVE_HINT.search(hint) for hint in hints if hint)
 
 
 def origin_of(url: str) -> str:

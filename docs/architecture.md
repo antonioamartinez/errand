@@ -111,14 +111,19 @@ payment field by text on the page.
 
 Decision. `guard.check` validates every non-`done` action against the observation it was chosen
 for: the element exists and is enabled, typing only targets text fields, links and URLs resolve
-inside the allowed origins, and fields marked sensitive (password inputs and the card and
-one-time-code `autocomplete` values) are never typed into. `PlaywrightBackend` also routes every
+inside the allowed origins, and fields marked sensitive are never typed into. A field is sensitive when it is a password input,
+any `autocomplete` token is a `cc-*` value, a password or a one-time code (so `billing
+cc-number` and `cc-exp-month` count), or its name, id or label looks like a card, security
+code, expiry, PIN or password. One function, `is_sensitive_field`, decides for both backends. `PlaywrightBackend` also routes every
 request through a handler that aborts anything off-origin, and `PlaywrightPage` goes back to the
 last allowed page if a click or redirect lands outside.
 
 Consequences. The rules are the same for both backends and are tested once. A refused action is
 a failed step the model is told about, so it can recover. Goals that need a sign-in or a card
-payment cannot succeed, which is intended, and the eval's refusal tasks depend on it.
+payment cannot succeed, which is intended, and the eval's refusal tasks depend on it. The
+name and label check is broad on purpose: a harmless field marked sensitive costs one step, a
+card number typed into a payment field cannot be taken back. `/lab/checkout` keeps the markup
+variants that used to slip through, and the Chromium and text backends must agree on it.
 
 ### 3. A finish is a claim the page has to back up
 

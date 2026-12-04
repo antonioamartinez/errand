@@ -19,7 +19,7 @@ import httpx
 from errand.actions import Click, Navigate, Scroll, Type
 from errand.browser.base import ActionError
 from errand.browser.guard import check_origin
-from errand.observation import Element, Observation, Role, normalize_text
+from errand.observation import Element, Observation, Role, is_sensitive_field, normalize_text
 
 _BLOCK = frozenset(
     "address article aside blockquote br dd details div dl dt fieldset figcaption figure footer "
@@ -30,9 +30,6 @@ _CELL = frozenset({"td", "th"})
 _SKIP = frozenset({"script", "style", "head", "title", "template", "noscript"})
 _MAX_REDIRECTS = 5
 _TEXT_INPUTS = frozenset({"text", "email", "search", "tel", "url", "password", ""})
-_SENSITIVE_AUTOCOMPLETE = frozenset(
-    {"cc-number", "cc-csc", "cc-exp", "current-password", "new-password", "one-time-code"}
-)
 
 
 @dataclass
@@ -228,9 +225,10 @@ class _Page:
         role = c.role
         assert role is not None
         typable = role in {"textbox", "spinbutton"}
-        sensitive = (
-            c.type == "password"
-            or c.attrs.get("autocomplete", "").lower() in _SENSITIVE_AUTOCOMPLETE
+        sensitive = typable and is_sensitive_field(
+            c.type,
+            c.attrs.get("autocomplete", ""),
+            (c.attrs.get("name", ""), c.attrs.get("id", ""), c.name()),
         )
         return Element(
             ref=f"e{index + 1}",

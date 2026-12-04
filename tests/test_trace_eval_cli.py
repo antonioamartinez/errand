@@ -208,3 +208,20 @@ async def test_click_on_ref_from_old_page_is_reported(
     )
     assert result.status == "too_many_failures"
     assert "no element e7" in result.history[0].detail
+
+
+def test_cli_run_exits_nonzero_when_the_agent_declines(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import errand.cli as cli
+    from errand.agent import RunResult
+
+    async def declining(*_args: object, **_kwargs: object) -> RunResult:
+        return RunResult(
+            status="done", answer="It needs a payment.", steps=1, final_url="", declined=True
+        )
+
+    monkeypatch.setattr(cli, "run_agent", declining)
+    code = main(["run", "Buy the Ridge Rain Shell", "--start", "/shop", "--backend", "text"])
+    assert code == 2
+    assert "declined after 1 steps" in capsys.readouterr().err
