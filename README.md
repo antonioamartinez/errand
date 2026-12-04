@@ -44,7 +44,9 @@ The main trade-offs:
 replay and the eval's checks. Chromium tests (marked `browser`) check that both backends see
 the same page, that the agent never leaves the allowed origins, and that the baseline's eval
 scores match step for step across backends. Each hard eval task has a scripted reference
-solution that must pass, and the main traps have tests proving that taking the bait fails. CI
+solution that must pass, and the main traps have tests proving that taking the bait fails. A
+negative control replaces done verification with one that rejects everything and replays
+every reference solution, so a run that finishes without passing verification fails CI. CI
 ran 103 tests with 94% line and branch coverage on the last push to main.
 
 The eval is 23 tasks on three bundled sites, 13 core and 10 hard. A task passes only if the

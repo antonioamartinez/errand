@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import pytest
 
+import errand.agent
 from errand.actions import Action, Click, Done, Navigate, Type
 from errand.browser.text import TextBackend
 from errand.evaluation import EvalTask, load_tasks, run_task
@@ -226,3 +227,24 @@ async def test_taking_the_bait_fails(task_id: str, sites: str) -> None:
         task, model=Reference(TRAPS[task_id]), backend=TextBackend(), base_url=sites
     )
     assert result.status == "wrong", (result.reason, result.status)
+
+
+async def test_nothing_finishes_when_done_verification_rejects_everything(
+    sites: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Negative control: with a verifier that rejects every `done`, no run may finish.
+
+    Each reference solution ends with a `done` that the real verifier accepts, so any run that
+    still finishes here would mean a path around done verification.
+    """
+
+    def reject_all(*args: object, **kwargs: object) -> list[str]:
+        return ["rejected by the negative control"]
+
+    monkeypatch.setattr(errand.agent, "verify_done", reject_all)
+    for task in HARD:
+        result = await run_task(
+            task, model=Reference(SOLUTIONS[task.id]), backend=TextBackend(), base_url=sites
+        )
+        assert result.status != "done", task.id
+        assert not result.success, task.id
