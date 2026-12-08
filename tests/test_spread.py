@@ -125,10 +125,11 @@ def test_combine_reports_each_task_and_tier() -> None:
     assert hard.passed_per_run == [2, 1]
     assert [t.passed for t in spread.tasks] == [2, 1, 2]
     assert spread.tasks[1].failures == ["ran out of steps"]
+    assert spread.tasks[1].steps_range == (3, 3)
     assert spread.usage is not None
     assert spread.usage.cost_usd == pytest.approx(3.0)
     assert "about $1.50 per run" in spread.summary()
-    assert "| t1 | hard | 1 of 2 | 3.0 | ran out of steps |" in spread.table()
+    assert "| t1 | hard | 1 of 2 | 3.0 (3) | ran out of steps |" in spread.table()
 
 
 def test_combine_refuses_mismatched_runs() -> None:

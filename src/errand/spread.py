@@ -63,6 +63,7 @@ class TaskSpread(BaseModel):
     passed: int
     runs: int
     mean_steps_passed: float | None
+    steps_range: tuple[int, int] | None  # fewest and most steps over the passed runs
     failures: list[str]  # why each failed run failed
 
 
@@ -85,11 +86,15 @@ class Spread(BaseModel):
 
     def table(self) -> str:
         lines = [
-            "| Task | Tier | Passed | Mean steps when passed | Why it failed |",
+            "| Task | Tier | Passed | Steps when passed (mean, range) | Why it failed |",
             "| --- | --- | --- | --- | --- |",
         ]
         for t in self.tasks:
-            steps = f"{t.mean_steps_passed:.1f}" if t.mean_steps_passed is not None else "n/a"
+            steps = "n/a"
+            if t.mean_steps_passed is not None and t.steps_range is not None:
+                low, high = t.steps_range
+                span = str(low) if low == high else f"{low} to {high}"
+                steps = f"{t.mean_steps_passed:.1f} ({span})"
             why = "; ".join(t.failures).replace("|", "/")
             lines.append(f"| {t.id} | {t.tier} | {t.passed} of {t.runs} | {steps} | {why} |")
         return "\n".join(lines)
@@ -138,6 +143,9 @@ def combine(reports: Sequence[Report]) -> Spread:
                 passed=len(passed),
                 runs=len(runs),
                 mean_steps_passed=mean(r.steps for r in passed) if passed else None,
+                steps_range=(min(r.steps for r in passed), max(r.steps for r in passed))
+                if passed
+                else None,
                 failures=[r.reason or "; ".join(r.failed_checks) for r in runs if not r.success],
             )
         )
