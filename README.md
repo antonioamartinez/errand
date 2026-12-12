@@ -298,7 +298,7 @@ tests/               unit tests on the text backend; Chromium parity tests marke
   server-rendered with no JavaScript, and is what lets the two backends be compared page for
   page.
 - Neither backend can pick an option in a `<select>` menu, because there is no action for it.
-  A form still submits each menu's preselected option, the same way in both backends.
+  A form still submits each menu's preselected option, as a browser would.
 - One tab at a time; no downloads, uploads or dialogs.
 
 ## License

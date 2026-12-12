@@ -5,7 +5,7 @@ import pytest
 from errand.actions import Click, Navigate, Scroll, Type
 from errand.browser import guard
 from errand.browser.base import ActionError
-from errand.browser.text import TextBrowser
+from errand.browser.text import TextBrowser, _Page
 
 
 def _ref(obs_elements: object, name: str) -> str:
@@ -92,6 +92,26 @@ async def test_menus_submit_the_option_a_browser_would(
     for line in ["size = m", "color = Blue", "extras = bag"]:
         assert page.contains(line), line
     assert page.path == "/lab/echo?size=m&color=Blue&extras=gift&extras=bag"
+
+
+@pytest.mark.parametrize(
+    ("html", "submitted"),
+    [
+        # A menu the page never closes still belongs to its form.
+        ("<form><select name=a><option>A</option></form>", ["A"]),
+        # An input ends the menu, as in the HTML parser.
+        ("<form><select name=a><option>A<input name=b></form>", ["A"]),
+        # Options in a disabled group count as disabled.
+        ("<form><select name=a><optgroup disabled><option>A</optgroup><option>B</select>", ["B"]),
+        # A list box with nothing marked submits nothing.
+        ("<form><select name=a size=3><option>A<option>B</select>", []),
+        # Only ASCII whitespace is collapsed in an option's text.
+        ("<form><select name=a><option> A\u00a0 B </select>", ["A\u00a0 B"]),
+    ],
+)
+def test_menu_edge_cases(html: str, submitted: list[str]) -> None:
+    menu = _Page("http://site.test/", 200, html).forms[0].controls[0]
+    assert menu.chosen == submitted
 
 
 async def test_js_only_button_and_missing_refs_raise(text_browser: TextBrowser, sites: str) -> None:
