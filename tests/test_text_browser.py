@@ -105,6 +105,14 @@ async def test_menus_submit_the_option_a_browser_would(
         ("<form><select name=a><optgroup disabled><option>A</optgroup><option>B</select>", ["B"]),
         # A list box with nothing marked submits nothing.
         ("<form><select name=a size=3><option>A<option>B</select>", []),
+        # A size that isn't a number above 1 still makes a dropdown.
+        ("<form><select name=a size=-1><option>A</select>", ["A"]),
+        ("<form><select name=a size=01><option>A</select>", ["A"]),
+        ("<form><select name=a size=abc><option>A</select>", ["A"]),
+        # A textarea ends the menu too.
+        ("<form><select name=a><option>A<textarea name=b></textarea></form>", ["A"]),
+        # A marked option that is disabled submits nothing.
+        ("<form><select name=a><option>A<option selected disabled>B</select>", []),
         # Only ASCII whitespace is collapsed in an option's text.
         ("<form><select name=a><option> A\u00a0 B </select>", ["A\u00a0 B"]),
     ],
@@ -112,6 +120,11 @@ async def test_menus_submit_the_option_a_browser_would(
 def test_menu_edge_cases(html: str, submitted: list[str]) -> None:
     menu = _Page("http://site.test/", 200, html).forms[0].controls[0]
     assert menu.chosen == submitted
+
+
+def test_text_in_a_menu_outside_its_options_is_dropped() -> None:
+    page = _Page("http://site.test/", 200, "<form><select name=a>stray<option>A</select></form>")
+    assert "stray" not in page.text
 
 
 async def test_js_only_button_and_missing_refs_raise(text_browser: TextBrowser, sites: str) -> None:

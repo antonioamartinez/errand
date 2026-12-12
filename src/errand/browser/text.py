@@ -32,7 +32,14 @@ _CELL = frozenset({"td", "th"})
 _SKIP = frozenset({"script", "style", "head", "title", "template", "noscript"})
 _MAX_REDIRECTS = 5
 _TEXT_INPUTS = frozenset({"text", "email", "search", "tel", "url", "password", ""})
-_ASCII_SPACE = re.compile(r"[ \t\n\f\r]+")  # what HTML strips from an option's text
+_ASCII_SPACE = re.compile(r"[ \t\n\f\r]+")
+_LEADING_INT = re.compile(r"[ \t\n\f\r]*\+?([0-9]+)")
+
+
+def _display_size(size: str) -> int:
+    """A select's size the way HTML parses it: leading digits, and 0 for anything else."""
+    match = _LEADING_INT.match(size)
+    return int(match.group(1)) if match else 0  # what HTML strips from an option's text
 
 
 @dataclass
@@ -119,9 +126,8 @@ class _PageParser(HTMLParser):
         self._label_stack: list[tuple[str | None, list[str], list[int]]] = []
         self._ids: dict[str, int] = {}
         self._select: _Control | None = None  # the open <select>, whose <option>s are being read
-        self._option: list[str] | None = (
-            None  # text of an open <option> that has no value attribute
-        )
+        # Text of an open <option> that has no value attribute.
+        self._option: list[str] | None = None
         self._option_attrs: dict[str, str] = {}
         self._optgroup_disabled = False
 
@@ -191,7 +197,7 @@ class _PageParser(HTMLParser):
         marked = [o for o in options if o[1]]
         if "multiple" in select.attrs:
             picked = marked
-        elif select.attrs.get("size", "").strip() not in {"", "0", "1"}:
+        elif _display_size(select.attrs.get("size", "")) > 1:
             picked = marked[-1:]  # a list box starts with nothing selected
         else:
             picked = marked[-1:] or [o for o in options if not o[2]][:1]
