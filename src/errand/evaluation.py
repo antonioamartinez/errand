@@ -22,6 +22,7 @@ from errand.checks import Check, describe, passes
 from errand.models.base import Model
 from errand.observation import origin_of
 from errand.trace import TraceWriter
+from errand.usage import Usage, total
 
 DEFAULT_TASKS = Path(__file__).resolve().parent / "data" / "tasks.jsonl"
 
@@ -53,6 +54,7 @@ class TaskResult(BaseModel):
     failed_checks: list[str]
     reason: str
     seconds: float
+    usage: Usage | None = None  # API calls and tokens, for models that report them
 
 
 class TierScore(BaseModel):
@@ -90,6 +92,7 @@ class Report(BaseModel):
     mean_steps_passed: float | None
     mean_steps_all: float
     tiers: list[TierScore] = Field(default_factory=list)
+    usage: Usage | None = None
     results: list[TaskResult]
 
     def tier(self, name: str) -> TierScore | None:
@@ -114,9 +117,12 @@ class Report(BaseModel):
             f"({self.success_rate:.0%}), mean steps on passed tasks {steps}, "
             f"mean steps overall {self.mean_steps_all:.1f}"
         )
-        if len(self.tiers) < 2:
-            return head
-        return "\n".join([head, *(t.line() for t in self.tiers)])
+        lines = [head]
+        if len(self.tiers) >= 2:
+            lines += [t.line() for t in self.tiers]
+        if self.usage is not None:
+            lines.append(f"  usage: {self.usage.line()}")
+        return "\n".join(lines)
 
 
 def load_tasks(path: Path = DEFAULT_TASKS) -> list[EvalTask]:
@@ -181,7 +187,13 @@ async def run_task(
         failed_checks=failed,
         reason=result.reason,
         seconds=round(time.perf_counter() - started, 3),
+        usage=_usage_of(model),
     )
+
+
+def _usage_of(model: Model) -> Usage | None:
+    usage = getattr(model, "usage", None)
+    return usage.model_copy() if isinstance(usage, Usage) else None
 
 
 async def run_eval(
@@ -218,6 +230,7 @@ async def run_eval(
             score(tier, [r for r in results if r.tier == tier])
             for tier in dict.fromkeys(r.tier for r in results)
         ],
+        usage=total([r.usage for r in results]),
         results=results,
     )
 

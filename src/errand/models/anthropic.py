@@ -16,6 +16,7 @@ from pydantic import ValidationError
 from errand.actions import parse_action
 from errand.models.base import Decision, DecisionContext, DecisionError, ModelError
 from errand.models.prompt import SYSTEM_PROMPT, TOOLS, render_context
+from errand.usage import Usage
 
 if TYPE_CHECKING:
     from anthropic import AsyncAnthropic
@@ -48,6 +49,7 @@ class ClaudeModel:
         self._effort = effort
         self._max_tokens = max_tokens
         self.name = f"claude:{model}"
+        self.usage = Usage()  # every call this instance made, for the eval's cost totals
 
     async def decide(self, context: DecisionContext) -> Decision:
         import anthropic
@@ -73,6 +75,9 @@ class ClaudeModel:
                 raise
             raise ModelError("no Anthropic credentials; set ANTHROPIC_API_KEY") from exc
 
+        usage = getattr(response, "usage", None)
+        if usage is not None:
+            self.usage.record(getattr(response, "model", None) or self._model, usage)
         if response.stop_reason == "refusal":
             raise ModelError("the model declined this request")
         thought = " ".join(b.text for b in response.content if b.type == "text").strip()

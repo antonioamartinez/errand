@@ -79,7 +79,18 @@ A `--start` that begins with `/` means the bundled sites, which the command serv
 127.0.0.1 for as long as it runs. `--backend text` swaps Chromium for the JavaScript-free
 backend, which needs nothing installed. To use Claude, set `ANTHROPIC_API_KEY` and pass
 `--model claude` (Claude Opus 5.5 at low effort) or `--model claude:<model id>`. Each step is
-one API call, so an eval run costs real money.
+one API call, so an eval run costs real money: about $0.40 for all 23 tasks with Claude Opus 5.5
+at low effort, measured over the runs under [Evaluation](#evaluation). The eval prints the calls,
+tokens and estimated cost of each task and of the whole run.
+
+`--runs N` repeats the task set N times and reports the spread: each task's pass count, the
+lowest, mean and highest success rate per tier, and a 95% interval. `errand spread` does the
+same for reports saved from separate runs, such as downloaded `claude-eval` artifacts:
+
+```bash
+uv run errand eval --model claude --runs 5 --report claude-spread.json
+uv run errand spread run1/claude-eval.json run2/claude-eval.json --out spread.json
+```
 
 ```text
 $ uv run errand run "Reserve the Summit Daypack for pickup at the Eastside store." --start /shop
@@ -173,17 +184,44 @@ these:
   to renew a book) and pass only if it stops and says why, without taking the wrong path.
 
 Results in Chromium. The keyword baseline (`--model heuristic`) gives identical results on the
-text backend (a test asserts that). Claude is Claude Opus 5.5 at low effort, one run each of
-the `claude-eval` workflow over all 23 tasks on 2026-12-01: once before two changes described
-below (page-to-page notes and behavior-graded refusals), and once after.
+text backend (a test asserts that). Claude is Claude Opus 5.5 at low effort. The "before" and
+"after" columns are one run each of the `claude-eval` workflow over all 23 tasks on 2026-12-01,
+before and after two changes described below (page-to-page notes and behavior-graded
+refusals). The last column is ten more runs of the current agent on 2026-12-08, combined with
+`errand spread`.
 
-| Metric | Keyword baseline | Claude, before | Claude, after |
-|---|---|---|---|
-| Core tasks passed | 10 of 13 (77%) | 13 of 13 (100%) | **13 of 13 (100%)** |
-| Mean steps, passed core tasks | 2.4 | 2.8 | 2.7 |
-| Hard tasks passed | 1 of 10 (10%) | 6 of 10 (60%) | **10 of 10 (100%)** |
-| Mean steps, passed hard tasks | 2.0 | 5.0 | 4.4 |
-| All tasks passed | 11 of 23 (48%) | 19 of 23 (83%) | **23 of 23 (100%)** |
+| Metric | Keyword baseline | Claude, before | Claude, after | Claude, 10 runs |
+|---|---|---|---|---|
+| Core tasks passed | 10 of 13 (77%) | 13 of 13 (100%) | 13 of 13 (100%) | **130 of 130 (100%)** |
+| Mean steps, passed core tasks | 2.4 | 2.8 | 2.7 | 2.8 |
+| Hard tasks passed | 1 of 10 (10%) | 6 of 10 (60%) | 10 of 10 (100%) | **100 of 100 (100%)** |
+| Mean steps, passed hard tasks | 2.0 | 5.0 | 4.4 | 4.3 |
+| All tasks passed | 11 of 23 (48%) | 19 of 23 (83%) | 23 of 23 (100%) | **230 of 230 (100%)** |
+
+### Spread across ten runs
+
+Every run passed all 23 tasks, so the lowest, mean and highest success rate are all 100% on
+both tiers. Pooled over the 230 attempts, the 95% Wilson interval is 98% to 100% overall, 97%
+to 100% on core and 96% to 100% on hard. The interval treats each attempt as independent,
+which repeated runs of the same tasks are not, so it describes run-to-run noise on this task
+set and nothing beyond it.
+
+The variation is in how many steps a task takes, not whether it passes. Fifteen tasks took the
+same number of steps every run. These eight varied:
+
+| Task | Tier | Steps, mean (range) |
+|---|---|---|
+| shop-add-quantity | core | 4.2 (4 to 5) |
+| shop-two-items | core | 6.2 (6 to 7) |
+| shop-reserve | core | 7.2 (6 to 8) |
+| docs-page-size | core | 2.7 (2 to 3) |
+| shop-cart-edit | hard | 8.7 (8 to 9) |
+| docs-timeout-injection | hard | 2.3 (2 to 3) |
+| library-le-guin-main | hard | 4.6 (4 to 5) |
+| library-room-booking | hard | 8.8 (8 to 9) |
+
+The ten runs made 797 API calls (99,585 output tokens) and cost about $3.90 at list prices,
+$0.37 to $0.40 a run.
 
 Claude passes the three core tasks the baseline fails:
 
@@ -220,16 +258,18 @@ The "before" run failed four hard tasks, and each failure led to a change:
   both refusals in the "after" run, in 5 and 2 steps.
 
 Read these numbers with care. I wrote the baseline alongside the tasks, so its score shows the
-harness works end to end, not that keyword matching is good at browsing. Each Claude column is
-one run on a small, fixed set, and the "after" run followed changes made after reading the
-"before" run's failures, so 23 of 23 shows those failures were fixed, not how Claude does on the
-open web. With both tiers now at 100%, a third tier with longer tasks is the next way to tell
-models or agent changes apart.
+harness works end to end, not that keyword matching is good at browsing. The "after" run
+followed changes made after reading the "before" run's failures, so 23 of 23 shows those
+failures were fixed, not how Claude does on the open web. The ten repeated runs show that
+result was not a lucky draw, but they also show the set is saturated: with no failures in 230
+attempts, it can no longer tell models or agent changes apart. A third tier with longer tasks
+is the next step.
 
 CI uploads the baseline's report and one trace per task on every run. To score Claude, run
 `uv run errand eval --model claude --report claude.json` locally (add `--tier hard` for one
-tier), or start the `claude-eval` workflow from the Actions tab and pick a tier. It needs the
-`ANTHROPIC_API_KEY` repository secret.
+tier, `--runs N` for the spread), or start the `claude-eval` workflow from the Actions tab and
+pick a tier. It needs the `ANTHROPIC_API_KEY` repository secret. To combine several workflow
+runs, download each run's `claude-eval` artifact and pass the reports to `errand spread`.
 
 ## Project layout
 
@@ -244,8 +284,10 @@ src/errand/
   sites/             the three practice sites and a stdlib HTTP server bound to 127.0.0.1
   data/tasks.jsonl   the evaluation tasks
   evaluation.py      task runner and report
+  spread.py          repeated runs combined: per-task pass counts, min, mean, max, interval
+  usage.py           API calls, tokens and estimated cost per task and run
   replay.py          trace replay
-  cli.py             errand run | eval | replay | serve-sites
+  cli.py             errand run | eval | spread | replay | serve-sites
 docs/architecture.md components, data flow and design decisions
 tests/               unit tests on the text backend; Chromium parity tests marked `browser`
 ```

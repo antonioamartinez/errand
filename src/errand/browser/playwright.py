@@ -13,7 +13,7 @@ from contextlib import asynccontextmanager, suppress
 
 from playwright.async_api import Browser as PwBrowser
 from playwright.async_api import Error as PlaywrightError
-from playwright.async_api import Page, Playwright, Response, Route, async_playwright
+from playwright.async_api import Page, Playwright, Request, Response, Route, async_playwright
 
 from errand.actions import Click, Navigate, Scroll, Type
 from errand.browser.base import ActionError
@@ -118,11 +118,24 @@ class PlaywrightPage:
         self._allowed = allowed_origins
         self._last_good: str | None = None
         self._status = 200
+        self._blocked: str | None = None
         page.on("response", self._on_response)
+        page.on("requestfailed", self._on_request_failed)
 
     def _on_response(self, response: Response) -> None:
         if response.request.is_navigation_request() and response.frame == self._page.main_frame:
             self._status = response.status
+
+    def _on_request_failed(self, request: Request) -> None:
+        # The route guard aborted this page's own navigation, for example a same-origin link
+        # that redirects to another origin. Chromium commits its error page for it only after
+        # the action that caused it has returned, so the URL alone can miss it.
+        if (
+            request.is_navigation_request()
+            and request.frame == self._page.main_frame
+            and origin_of(request.url) not in self._allowed
+        ):
+            self._blocked = request.url
 
     async def goto(self, url: str) -> None:
         try:
@@ -163,6 +176,7 @@ class PlaywrightPage:
 
     async def execute(self, action: Click | Type | Navigate | Scroll) -> None:
         page = self._page
+        self._blocked = None
         try:
             match action:
                 case Navigate(url=url):
@@ -185,7 +199,19 @@ class PlaywrightPage:
         except PlaywrightError as exc:
             await self._return_inside()
             raise ActionError(_first_line(exc)) from exc
+        if self._blocked is not None:
+            await self._undo_blocked(self._blocked)
         await self._stay_inside()
+
+    async def _undo_blocked(self, blocked: str) -> None:
+        # Wait for the error page to commit so going back undoes it now, instead of it landing
+        # under the next observation.
+        with suppress(PlaywrightError):
+            await self._page.wait_for_url(
+                lambda url: origin_of(url) not in self._allowed, timeout=self._timeout
+            )
+        await self._return_inside()
+        raise ActionError(f"that action left the allowed origins ({blocked})")
 
     async def _return_inside(self) -> str | None:
         """If the page ended up outside the allowed origins (including Chromium's own error
