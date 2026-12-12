@@ -36,6 +36,7 @@ PAGES = [
     "/library/account",
     "/lab/form",
     "/lab/post",
+    "/lab/menu",
     "/lab/links",
     "/lab/signin",
     "/lab/checkout",
@@ -98,6 +99,12 @@ async def test_chromium_fills_and_submits_forms(
         assert page.path.startswith("/lab/echo")
         for line in ["action = preview", "name = Grace Hopper", "news = yes", "size = large"]:
             assert page.contains(line), line
+
+        await browser.goto(f"{sites}/lab/menu")
+        await browser.observe()
+        await browser.execute(Click(ref="e4"))  # Send
+        page = await browser.observe()
+        assert page.path == "/lab/echo?size=m&color=Blue&extras=gift&extras=bag"
 
         await browser.goto(f"{sites}/lab/post")
         await browser.observe()

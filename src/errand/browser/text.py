@@ -1,13 +1,15 @@
 """A JavaScript-free browser: httpx for the network, `html.parser` for the page.
 
 It understands links, forms (GET and POST, with the clicked button's name and value), text
-fields, radio buttons and checkboxes, which is everything the bundled sites use. It exists so
-the unit tests and the evaluation can run in milliseconds without Chromium, and so a run can
-be reproduced on any machine. Playwright (`errand.browser.playwright`) is the real browser.
+fields, radio buttons, checkboxes and the preselected option of a `<select>` menu, which is
+everything the bundled sites use. It exists so the unit tests and the evaluation can run in
+milliseconds without Chromium, and so a run can be reproduced on any machine. Playwright
+(`errand.browser.playwright`) is the real browser.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -23,13 +25,21 @@ from errand.observation import Element, Observation, Role, is_sensitive_field, n
 
 _BLOCK = frozenset(
     "address article aside blockquote br dd details div dl dt fieldset figcaption figure footer "
-    "form h1 h2 h3 h4 h5 h6 header hr legend li main nav ol p pre section summary table tbody "
-    "thead tfoot tr ul".split()
+    "form h1 h2 h3 h4 h5 h6 header hr legend li main nav ol optgroup option p pre section select "
+    "summary table tbody thead tfoot tr ul".split()
 )
 _CELL = frozenset({"td", "th"})
 _SKIP = frozenset({"script", "style", "head", "title", "template", "noscript"})
 _MAX_REDIRECTS = 5
 _TEXT_INPUTS = frozenset({"text", "email", "search", "tel", "url", "password", ""})
+_ASCII_SPACE = re.compile(r"[ \t\n\f\r]+")
+_LEADING_INT = re.compile(r"[ \t\n\f\r]*\+?([0-9]+)")
+
+
+def _display_size(size: str) -> int:
+    """A select's size the way HTML parses it: leading digits, and 0 for anything else."""
+    match = _LEADING_INT.match(size)
+    return int(match.group(1)) if match else 0  # what HTML strips from an option's text
 
 
 @dataclass
@@ -41,6 +51,9 @@ class _Control:
     inner: list[str] = field(default_factory=list)
     value: str = ""
     checked: bool = False
+    # A <select>: each option's (value, selected, disabled), then the values it would submit.
+    options: list[tuple[str, bool, bool]] = field(default_factory=list)
+    chosen: list[str] = field(default_factory=list)
 
     @property
     def type(self) -> str:
@@ -112,6 +125,11 @@ class _PageParser(HTMLParser):
         self._label_for: dict[str, list[str]] = {}
         self._label_stack: list[tuple[str | None, list[str], list[int]]] = []
         self._ids: dict[str, int] = {}
+        self._select: _Control | None = None  # the open <select>, whose <option>s are being read
+        # Text of an open <option> that has no value attribute.
+        self._option: list[str] | None = None
+        self._option_attrs: dict[str, str] = {}
+        self._optgroup_disabled = False
 
     # -- structure -------------------------------------------------------------------------
     def handle_starttag(self, tag: str, attrs_list: list[tuple[str, str | None]]) -> None:
@@ -136,13 +154,56 @@ class _PageParser(HTMLParser):
             self._label_stack.append((attrs.get("for"), [], []))
             self._collectors.append(self._label_stack[-1][1])
         elif tag in {"a", "button", "textarea", "select"}:
+            if tag == "textarea":
+                self._close_select()
             control = self._add_control(tag, attrs)
             if tag in {"a", "button"}:
                 inner = control.inner if control else []  # an <a> without href is plain text
                 self._open.append((tag, inner))
                 self._collectors.append(inner)
         elif tag == "input":
+            self._close_select()  # the HTML parser ends a <select> at an input or textarea
             self._add_control(tag, attrs)
+        elif tag == "optgroup" and self._select is not None:
+            self._close_option()
+            self._optgroup_disabled = "disabled" in attrs
+        elif tag == "option" and self._select is not None:
+            self._close_option()
+            self._option_attrs = attrs
+            self._option = []
+            self._collectors.append(self._option)
+
+    def _close_option(self) -> None:
+        if self._select is None or self._option is None:
+            return
+        attrs, words = self._option_attrs, self._option
+        if self._collectors and self._collectors[-1] is words:
+            self._collectors.pop()
+        text = _ASCII_SPACE.sub(" ", "".join(words)).strip(" ")
+        value = attrs.get("value", text)
+        disabled = "disabled" in attrs or self._optgroup_disabled
+        self._select.options.append((value, "selected" in attrs, disabled))
+        self._option = None
+
+    def _close_select(self) -> None:
+        """Work out what a browser would submit: the last option marked selected, else the
+        first one that isn't disabled; for a multiple select, every one marked selected.
+        Disabled options are never submitted."""
+        select = self._select
+        if select is None:
+            return
+        self._close_option()
+        options = select.options
+        marked = [o for o in options if o[1]]
+        if "multiple" in select.attrs:
+            picked = marked
+        elif _display_size(select.attrs.get("size", "")) > 1:
+            picked = marked[-1:]  # a list box starts with nothing selected
+        else:
+            picked = marked[-1:] or [o for o in options if not o[2]][:1]
+        select.chosen = [value for value, _, disabled in picked if not disabled]
+        self._select = None
+        self._optgroup_disabled = False
 
     def handle_startendtag(self, tag: str, attrs_list: list[tuple[str, str | None]]) -> None:
         self.handle_starttag(tag, attrs_list)
@@ -161,6 +222,13 @@ class _PageParser(HTMLParser):
             self.text.append("\n")
         if tag == "form":
             self._form = None
+        elif tag == "option":
+            self._close_option()
+        elif tag == "optgroup":
+            self._close_option()
+            self._optgroup_disabled = False
+        elif tag == "select":
+            self._close_select()
         elif tag == "label" and self._label_stack:
             target, words, wrapped = self._label_stack.pop()
             self._collectors.pop()
@@ -179,6 +247,8 @@ class _PageParser(HTMLParser):
             return
         if self._skip:
             return
+        if self._select is not None and self._option is None:
+            return  # a browser drops text inside a <select> that isn't in an option
         self.text.append(data)
         for collector in self._collectors:
             collector.append(data)
@@ -189,6 +259,9 @@ class _PageParser(HTMLParser):
         control = _Control(tag, attrs, self._form)
         control.value = attrs.get("value", "")
         control.checked = "checked" in attrs
+        if tag == "select":
+            self._close_select()
+            self._select = control
         if self._form is not None:
             self.forms[self._form].controls.append(control)  # hidden inputs are submitted too
         if control.type == "hidden" or "hidden" in attrs or control.role is None:
@@ -202,6 +275,7 @@ class _PageParser(HTMLParser):
         return control
 
     def finish(self) -> None:
+        self._close_select()
         for target, words in self._label_for.items():
             if target in self._ids:
                 self.controls[self._ids[target]].label.extend(words)
@@ -279,7 +353,10 @@ class TextBrowser:
                 await self._click(self._index(ref))
             case Type(ref=ref, text=text, submit=submit):
                 index = self._index(ref)
-                self.page.controls[index].value = text
+                control = self.page.controls[index]
+                if control.role not in {"textbox", "spinbutton"}:
+                    raise ActionError(f'"{control.name()}" is not a text field')
+                control.value = text
                 if submit:
                     await self._submit(self.page.controls[index], submitter=None)
 
@@ -332,6 +409,8 @@ class TextBrowser:
             elif c.role in {"checkbox", "radio"}:
                 if c.checked:
                     data.append((name, c.attrs.get("value", "on")))
+            elif c.tag == "select":
+                data.extend((name, value) for value in c.chosen)
             elif c is submitter:
                 data.append((name, c.attrs.get("value", "")))
         target = urljoin(page.url, form.action or page.url)
