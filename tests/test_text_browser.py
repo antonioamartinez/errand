@@ -72,6 +72,28 @@ async def test_type_with_submit_and_post_forms(text_browser: TextBrowser, sites:
     assert page.contains("msg = hello")
 
 
+async def test_menus_submit_the_option_a_browser_would(
+    text_browser: TextBrowser, sites: str
+) -> None:
+    await text_browser.goto(f"{sites}/lab/menu")
+    obs = await text_browser.observe()
+    assert [(e.role, e.name) for e in obs.elements] == [
+        ("combobox", "Size"),
+        ("combobox", "Color"),
+        ("combobox", "Extras"),
+        ("button", "Send"),
+    ]
+    with pytest.raises(ActionError, match="not a text field"):
+        await text_browser.execute(Type(ref=_ref(obs.elements, "Size"), text="Large"))
+    await text_browser.execute(Click(ref=_ref(obs.elements, "Send")))
+    page = await text_browser.observe()
+    # The marked option, the first enabled one when none is marked, every marked one in a
+    # multiple select, and the option's text when it has no value attribute.
+    for line in ["size = m", "color = Blue", "extras = bag"]:
+        assert page.contains(line), line
+    assert page.path == "/lab/echo?size=m&color=Blue&extras=gift&extras=bag"
+
+
 async def test_js_only_button_and_missing_refs_raise(text_browser: TextBrowser, sites: str) -> None:
     await text_browser.goto(f"{sites}/lab/form")
     with pytest.raises(ActionError, match="without JavaScript"):

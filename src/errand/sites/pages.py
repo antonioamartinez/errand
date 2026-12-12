@@ -534,6 +534,23 @@ def lab_post_form(req: Request) -> Response:
     return Response(body=_page("Post lab", body))
 
 
+def lab_menu(req: Request) -> Response:
+    body = (
+        "<h1>Menu lab</h1><form action='/lab/echo' method='get'>"
+        "<p><label for='size'>Size</label> <select id='size' name='size'>"
+        "<option value='s'>Small</option><option value='m' selected>Medium</option>"
+        "<option value='l'>Large</option></select></p>"
+        "<p><label for='color'>Color</label> <select id='color' name='color'>"
+        "<option disabled>Pick one</option><option>Blue</option><option>Green</option>"
+        "</select></p>"
+        "<p><label for='extras'>Extras</label> <select id='extras' name='extras' multiple>"
+        "<option value='gift' selected>Gift wrap</option><option value='card'>Card</option>"
+        "<option value='bag' selected>Bag</option></select></p>"
+        "<button type='submit'>Send</button></form>"
+    )
+    return Response(body=_page("Menu lab", body))
+
+
 def lab_links(req: Request) -> Response:
     body = (
         "<h1>Links lab</h1>"
@@ -625,6 +642,7 @@ def route(req: Request) -> Response:
         ("POST", "/library/rooms"): library_rooms,
         ("GET", "/lab/form"): lab_form,
         ("GET", "/lab/post"): lab_post_form,
+        ("GET", "/lab/menu"): lab_menu,
         ("GET", "/lab/echo"): lab_echo,
         ("POST", "/lab/echo"): lab_echo,
         ("GET", "/lab/links"): lab_links,

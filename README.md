@@ -294,9 +294,11 @@ tests/               unit tests on the text backend; Chromium parity tests marke
 
 ## Limits
 
-- The text backend does not run scripts or handle `<select>` menus. That is fine for the
-  bundled sites, which are server-rendered with no JavaScript, and is what lets the two
-  backends be compared page for page.
+- The text backend does not run scripts. That is fine for the bundled sites, which are
+  server-rendered with no JavaScript, and is what lets the two backends be compared page for
+  page.
+- Neither backend can pick an option in a `<select>` menu, because there is no action for it.
+  A form still submits each menu's preselected option, the same way in both backends.
 - One tab at a time; no downloads, uploads or dialogs.
 
 ## License

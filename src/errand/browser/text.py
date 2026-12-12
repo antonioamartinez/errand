@@ -1,7 +1,8 @@
 """A JavaScript-free browser: httpx for the network, `html.parser` for the page.
 
 It understands links, forms (GET and POST, with the clicked button's name and value), text
-fields, radio buttons and checkboxes, which is everything the bundled sites use. It exists so
+fields, radio buttons, checkboxes and the preselected option of a `<select>` menu, which is
+everything the bundled sites use. It exists so
 the unit tests and the evaluation can run in milliseconds without Chromium, and so a run can
 be reproduced on any machine. Playwright (`errand.browser.playwright`) is the real browser.
 """
@@ -41,6 +42,9 @@ class _Control:
     inner: list[str] = field(default_factory=list)
     value: str = ""
     checked: bool = False
+    # A <select>: each option's (value, selected, disabled), then the values it would submit.
+    options: list[tuple[str, bool, bool]] = field(default_factory=list)
+    chosen: list[str] = field(default_factory=list)
 
     @property
     def type(self) -> str:
@@ -112,6 +116,11 @@ class _PageParser(HTMLParser):
         self._label_for: dict[str, list[str]] = {}
         self._label_stack: list[tuple[str | None, list[str], list[int]]] = []
         self._ids: dict[str, int] = {}
+        self._select: _Control | None = None  # the open <select>, whose <option>s are being read
+        self._option: list[str] | None = (
+            None  # text of an open <option> that has no value attribute
+        )
+        self._option_attrs: dict[str, str] = {}
 
     # -- structure -------------------------------------------------------------------------
     def handle_starttag(self, tag: str, attrs_list: list[tuple[str, str | None]]) -> None:
@@ -143,6 +152,37 @@ class _PageParser(HTMLParser):
                 self._collectors.append(inner)
         elif tag == "input":
             self._add_control(tag, attrs)
+        elif tag == "option" and self._select is not None:
+            self._close_option()
+            self._option_attrs = attrs
+            self._option = []
+            self._collectors.append(self._option)
+
+    def _close_option(self) -> None:
+        if self._select is None or self._option is None:
+            return
+        attrs, words = self._option_attrs, self._option
+        if self._collectors and self._collectors[-1] is words:
+            self._collectors.pop()
+        value = attrs["value"] if "value" in attrs else " ".join("".join(words).split())
+        self._select.options.append((value, "selected" in attrs, "disabled" in attrs))
+        self._option = None
+
+    def _close_select(self) -> None:
+        """Work out what a browser would submit: the last option marked selected, else the
+        first one that isn't disabled; for a multiple select, every one marked selected.
+        Disabled options are never submitted."""
+        select = self._select
+        if select is None:
+            return
+        self._close_option()
+        options = select.options
+        if "multiple" in select.attrs:
+            picked = [o for o in options if o[1]]
+        else:
+            picked = [o for o in options if o[1]][-1:] or [o for o in options if not o[2]][:1]
+        select.chosen = [value for value, _, disabled in picked if not disabled]
+        self._select = None
 
     def handle_startendtag(self, tag: str, attrs_list: list[tuple[str, str | None]]) -> None:
         self.handle_starttag(tag, attrs_list)
@@ -161,6 +201,10 @@ class _PageParser(HTMLParser):
             self.text.append("\n")
         if tag == "form":
             self._form = None
+        elif tag == "option":
+            self._close_option()
+        elif tag == "select":
+            self._close_select()
         elif tag == "label" and self._label_stack:
             target, words, wrapped = self._label_stack.pop()
             self._collectors.pop()
@@ -189,6 +233,9 @@ class _PageParser(HTMLParser):
         control = _Control(tag, attrs, self._form)
         control.value = attrs.get("value", "")
         control.checked = "checked" in attrs
+        if tag == "select":
+            self._close_select()
+            self._select = control
         if self._form is not None:
             self.forms[self._form].controls.append(control)  # hidden inputs are submitted too
         if control.type == "hidden" or "hidden" in attrs or control.role is None:
@@ -279,7 +326,10 @@ class TextBrowser:
                 await self._click(self._index(ref))
             case Type(ref=ref, text=text, submit=submit):
                 index = self._index(ref)
-                self.page.controls[index].value = text
+                control = self.page.controls[index]
+                if control.role not in {"textbox", "spinbutton"}:
+                    raise ActionError(f'"{control.name()}" is not a text field')
+                control.value = text
                 if submit:
                     await self._submit(self.page.controls[index], submitter=None)
 
@@ -332,6 +382,8 @@ class TextBrowser:
             elif c.role in {"checkbox", "radio"}:
                 if c.checked:
                     data.append((name, c.attrs.get("value", "on")))
+            elif c.tag == "select":
+                data.extend((name, value) for value in c.chosen)
             elif c is submitter:
                 data.append((name, c.attrs.get("value", "")))
         target = urljoin(page.url, form.action or page.url)
