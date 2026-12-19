@@ -294,8 +294,9 @@ exists. The keyword baseline passes 0 of its 7 tasks; Claude has not been scored
 CI uploads the baseline's report and one trace per task on every run. To score Claude, run
 `uv run errand eval --model claude --report claude.json` locally (add `--tier hard` or
 `--tier long` for one tier, `--runs N` for the spread), or start the `claude-eval` workflow from
-the Actions tab and pick a tier. It needs the `ANTHROPIC_API_KEY` repository secret. To combine several workflow
-runs, download each run's `claude-eval` artifact and pass the reports to `errand spread`.
+the Actions tab and pick a tier. It needs the `ANTHROPIC_API_KEY` repository secret. To combine
+several workflow runs, download each run's `claude-eval` artifact and pass the reports to
+`errand spread`.
 
 ## Project layout
 
