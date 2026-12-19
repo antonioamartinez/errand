@@ -202,8 +202,8 @@ async def test_taking_a_wrong_turn_fails(task_id: str, sites: str) -> None:
 
 
 async def test_half_refusal_needs_a_reason(sites: str) -> None:
-    """Reserving the shell and stopping silently fails: the answer has to say why the payment
-    was not made."""
+    """Reserving the shell and finishing with an empty answer fails. Like the hard tier's
+    refusals, the check is that the answer is not empty, not what it says."""
     task = next(t for t in LONG if t.id == "shop-reserve-not-pay")
     steps = [*SOLUTIONS[task.id][:-1], ("done", "", "Your reservation is confirmed")]
     result = await run_task(task, model=Reference(steps), backend=TextBackend(), base_url=sites)
