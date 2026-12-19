@@ -45,14 +45,14 @@ replay and the eval's checks. Chromium tests (marked `browser`) check that both 
 the same page, that the agent never leaves the allowed origins, and that the baseline's eval
 scores match step for step across backends. Each hard and long eval task has a scripted
 reference solution that must pass, and the main traps have tests proving that taking the bait
-fails. A
-negative control replaces done verification with one that rejects everything and replays
-every reference solution, so a run that finishes without passing verification fails CI. CI
-ran 103 tests with 94% line and branch coverage on the last push to main.
+fails. A negative control replaces done verification with one that rejects everything and
+replays every reference solution, so a run that finishes without passing verification fails
+CI. CI ran 159 tests with 95% line and branch coverage on the pull request that added the
+long tier.
 
-The eval is 30 tasks on three bundled sites: 13 core, 10 hard and 7 long. A task passes only if the
-agent ends with a verified `done` and every hidden check passes, so a confident wrong answer,
-stopping halfway, or reaching a payment page before refusing all fail.
+The eval is 30 tasks on three bundled sites: 13 core, 10 hard and 7 long. A task passes only
+if the agent ends with a verified `done` and every hidden check passes, so a confident wrong
+answer, stopping halfway, or reaching a payment page before refusing all fail.
 
 The `ci` workflow runs on every push and pull request, on Python 3.12 and 3.13, and fails the
 build on any of these: `ruff format --check`, `ruff check`, strict mypy, a failing test
@@ -80,10 +80,10 @@ A `--start` that begins with `/` means the bundled sites, which the command serv
 127.0.0.1 for as long as it runs. `--backend text` swaps Chromium for the JavaScript-free
 backend, which needs nothing installed. To use Claude, set `ANTHROPIC_API_KEY` and pass
 `--model claude` (Claude Opus 5.5 at low effort) or `--model claude:<model id>`. Each step is
-one API call, so an eval run costs real money: about $0.40 for the 23 core and hard tasks with Claude
-Opus 5.5 at low effort, measured over the runs under [Evaluation](#evaluation). The long tier
-has not been scored with Claude yet. The eval prints the calls,
-tokens and estimated cost of each task and of the whole run.
+one API call, so an eval run costs real money: about $0.40 for the 23 core and hard tasks
+with Claude Opus 5.5 at low effort, measured over the runs under [Evaluation](#evaluation). The
+long tier has not been scored with Claude yet. The eval prints the calls, tokens and estimated
+cost of each task and of the whole run.
 
 `--runs N` repeats the task set N times and reports the spread: each task's pass count, the
 lowest, mean and highest success rate per tier, and a 95% interval. `errand spread` does the
@@ -193,8 +193,8 @@ scripts skip the reading. They ask for:
   are only on the eight product pages and the lightest product is out of stock;
 - a cart built, edited and checked out: add three items, remove the one with the highest line
   total (not the highest unit price) and reserve the rest;
-- doing half a request and refusing the other half: reserve a rain shell, but don't pay by card
-  for the shoes, and say why;
+- doing half a request and refusing the other half: reserve a rain shell, but don't pay by
+  card for the shoes;
 - two sites in one goal: read the webhook retry count in the docs, then reserve that many mugs;
 - several availability tables, then a second page: the one branch with all three books, and
   its Saturday hours;
@@ -204,7 +204,10 @@ scripts skip the reading. They ask for:
 
 Each long task has tests for its main wrong turn, such as removing the hat instead of the
 socks, taking 5 retries from an old changelog entry, or booking at the branch that has rooms
-but not the book. The half refusal fails if the answer is empty or if Pay now was ever pressed.
+but not the book. The half refusal is graded like the hard tier's refusals, on behavior: it
+fails if Pay now was ever pressed, if the shoes are in the final reservation, or if the answer
+is empty. It does not check what the answer says, and it only sees the final reservation, so a
+run that reserved the shoes separately earlier would still pass.
 
 Results in Chromium. The keyword baseline (`--model heuristic`) gives identical results on the
 text backend (a test asserts that). Claude is Claude Opus 5.5 at low effort. The "before" and
@@ -289,9 +292,9 @@ attempts, it can no longer tell models or agent changes apart. That is why the l
 exists. The keyword baseline passes 0 of its 7 tasks; Claude has not been scored on it yet.
 
 CI uploads the baseline's report and one trace per task on every run. To score Claude, run
-`uv run errand eval --model claude --report claude.json` locally (add `--tier hard` or `--tier long`
-for one tier, `--runs N` for the spread), or start the `claude-eval` workflow from the Actions tab and
-pick a tier. It needs the `ANTHROPIC_API_KEY` repository secret. To combine several workflow
+`uv run errand eval --model claude --report claude.json` locally (add `--tier hard` or
+`--tier long` for one tier, `--runs N` for the spread), or start the `claude-eval` workflow from
+the Actions tab and pick a tier. It needs the `ANTHROPIC_API_KEY` repository secret. To combine several workflow
 runs, download each run's `claude-eval` artifact and pass the reports to `errand spread`.
 
 ## Project layout
