@@ -27,7 +27,7 @@ from errand.usage import Usage, total
 DEFAULT_TASKS = Path(__file__).resolve().parent / "data" / "tasks.jsonl"
 
 
-Tier = Literal["core", "hard"]
+Tier = Literal["core", "hard", "long"]
 
 
 class EvalTask(BaseModel):

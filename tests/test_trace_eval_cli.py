@@ -93,6 +93,7 @@ def test_bundled_tasks_load() -> None:
     tiers = [t.tier for t in tasks]
     assert tiers.count("core") == 13
     assert tiers.count("hard") >= 10
+    assert tiers.count("long") >= 7
     assert all(t.start.startswith("/") for t in tasks)
 
 

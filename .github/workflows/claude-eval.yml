@@ -1,12 +1,12 @@
 # Scores Claude on the bundled task set in Chromium. Runs only when started by hand
 # (Actions > claude-eval > Run workflow) because every step is a paid API call.
 #
-# Cost: one Claude Opus 5.5 call per agent step at low effort. There are 23 tasks (13 core,
-# 10 hard); most allow 15 steps and two allow 20, so a full run makes at most 355 calls. A
-# typical run should make roughly 60 to 120. Each call sends about 1,000 input tokens (the
-# system prompt is cached) and most of its cost is output and thinking. Expect roughly $2 to
-# $4 for a full run, and under $15 even if every task used every step. Pick one tier to
-# spend less.
+# Cost: one Claude Opus 5.5 call per agent step at low effort. There are 30 tasks (13 core,
+# 10 hard, 7 long). Most core and hard tasks allow 15 steps and two allow 20; the long
+# tasks allow 25 to 40, so a full run makes at most 570 calls. Ten runs of the core and hard
+# tiers made 797 calls for about $3.90, roughly $0.40 a run. The long tier has not been
+# scored yet; at the same rate per call, even a run that used every step would cost about $3.
+# Pick one tier to spend less.
 #
 # Needs the repository secret ANTHROPIC_API_KEY.
 name: claude-eval
@@ -21,10 +21,10 @@ on:
         description: "Effort: low, medium or high (higher costs more)"
         default: low
       tier:
-        description: "Tier to run: all, core (13 tasks) or hard (10 tasks)"
+        description: "Tier to run: all, core (13 tasks), hard (10 tasks) or long (7 tasks)"
         default: all
         type: choice
-        options: [all, core, hard]
+        options: [all, core, hard, long]
       only:
         description: "Comma-separated task ids (blank runs the whole tier)"
         default: ""
@@ -39,7 +39,7 @@ concurrency:
 jobs:
   eval:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
 

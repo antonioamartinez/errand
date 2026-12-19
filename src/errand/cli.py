@@ -198,7 +198,7 @@ def build_parser() -> argparse.ArgumentParser:
     ev.add_argument("--only", help="comma-separated task ids")
     ev.add_argument("--report", help="write the report as JSON (and a .md table next to it)")
     ev.add_argument("--traces", help="write one trace per task into this directory")
-    ev.add_argument("--tier", choices=["core", "hard"], help="run only this tier")
+    ev.add_argument("--tier", choices=["core", "hard", "long"], help="run only this tier")
     ev.add_argument(
         "--runs",
         type=int,
@@ -211,7 +211,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="exit 1 below this rate (0 to 1); with --runs, the mean rate across runs",
     )
     ev.add_argument(
-        "--gate-tier", choices=["core", "hard"], help="apply --min-success-rate to one tier only"
+        "--gate-tier",
+        choices=["core", "hard", "long"],
+        help="apply --min-success-rate to one tier only",
     )
     _add_common(ev)
 
