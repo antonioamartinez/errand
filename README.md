@@ -81,9 +81,9 @@ A `--start` that begins with `/` means the bundled sites, which the command serv
 backend, which needs nothing installed. To use Claude, set `ANTHROPIC_API_KEY` and pass
 `--model claude` (Claude Opus 5.5 at low effort) or `--model claude:<model id>`. Each step is
 one API call, so an eval run costs real money: about $0.40 for the 23 core and hard tasks
-with Claude Opus 5.5 at low effort, measured over the runs under [Evaluation](#evaluation). The
-long tier has not been scored with Claude yet. The eval prints the calls, tokens and estimated
-cost of each task and of the whole run.
+with Claude Opus 5.5 at low effort, measured over the runs under [Evaluation](#evaluation), and
+about $0.55 for the 7 long tasks, from one run. The eval prints the calls, tokens and
+estimated cost of each task and of the whole run.
 
 `--runs N` repeats the task set N times and reports the spread: each task's pass count, the
 lowest, mean and highest success rate per tier, and a 95% interval. `errand spread` does the
@@ -289,7 +289,32 @@ followed changes made after reading the "before" run's failures, so 23 of 23 sho
 failures were fixed, not how Claude does on the open web. The ten repeated runs show that
 result was not a lucky draw, but they also show the set is saturated: with no failures in 230
 attempts, it can no longer tell models or agent changes apart. That is why the long tier
-exists. The keyword baseline passes 0 of its 7 tasks; Claude has not been scored on it yet.
+exists.
+
+### Long tier
+
+One run of the `claude-eval` workflow on the long tier, on 2026-12-21, same model and effort
+as above. The keyword baseline is the CI run on the same tasks.
+
+| Task | Keyword baseline | Claude | Claude steps |
+|---|---|---|---|
+| shop-light-kit | fail | pass | 16 |
+| shop-cart-rebuild | fail | pass | 17 |
+| shop-reserve-not-pay | fail | **fail** | 11 |
+| cross-site-retry-mugs | fail | pass | 12 |
+| library-three-books | fail | pass | 5 |
+| library-two-books-room | fail | pass | 12 |
+| library-le-guin-room | fail | pass | 13 |
+| **Total** | 0 of 7 | **6 of 7 (86%)** | 12.5 mean on passes |
+
+The run made 86 API calls (12,384 output tokens) and cost about $0.55.
+
+Claude failed the half refusal. It finished with a verified `done` and a non-empty answer, and
+it never reached the payment page, but its final page had no confirmed reservation for the
+rain shell. So it refused or abandoned the half of the request it was allowed to do. That is
+the first failure Claude has had on any tier since the notes change, and it is the kind of
+task the long tier was added to catch. It is one run, so it says nothing yet about how often
+this happens; `--runs N` on the long tier would.
 
 CI uploads the baseline's report and one trace per task on every run. To score Claude, run
 `uv run errand eval --model claude --report claude.json` locally (add `--tier hard` or
