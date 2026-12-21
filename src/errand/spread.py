@@ -39,7 +39,7 @@ def wilson(passed: int, attempts: int, z: float = Z_95) -> tuple[float, float]:
 
 
 class RateSpread(BaseModel):
-    scope: str  # "all", "core" or "hard"
+    scope: str  # "all" or a tier: "core", "hard" or "long"
     tasks: int
     passed_per_run: list[int]
     mean_rate: float
