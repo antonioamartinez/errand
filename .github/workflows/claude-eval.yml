@@ -4,9 +4,9 @@
 # Cost: one Claude Opus 5.5 call per agent step at low effort. There are 30 tasks (13 core,
 # 10 hard, 7 long). Most core and hard tasks allow 15 steps and two allow 20; the long
 # tasks allow 25 to 40, so a full run makes at most 570 calls. Ten runs of the core and hard
-# tiers made 797 calls for about $3.90, roughly $0.40 a run. The long tier has not been
-# scored yet. At the same rate per call, a run of all three tiers that used every step would
-# cost about $3.
+# tiers made 797 calls for about $3.90, roughly $0.40 a run. One run of the long tier made
+# 86 calls for about $0.55. At those rates per call, a run of all three tiers that used every
+# step would cost about $3.
 # Pick one tier to spend less.
 #
 # Needs the repository secret ANTHROPIC_API_KEY.
