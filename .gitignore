@@ -12,3 +12,4 @@ build/
 eval-report.*
 traces/
 .env
+requirements-audit.txt

@@ -116,8 +116,13 @@ class Observation(BaseModel):
         h.update(self.text.encode())
         return h.hexdigest()[:16]
 
-    def render(self, max_text_chars: int = 4000) -> str:
-        """The prompt-facing form: one line per element, then the page text."""
+    def render(
+        self, max_text_chars: int = 4000, max_elements: int = 150, max_name_chars: int = 200
+    ) -> str:
+        """The prompt-facing form: one line per element, then the page text.
+
+        Text, element count and element names are each cut to a limit, so one huge page cannot
+        push the prompt past the model's context window. The cut is reported in the prompt."""
         origin = origin_of(self.url)
         lines = [f"URL: {self.url}", f"Title: {self.title}"]
         if self.status >= 400:
@@ -125,8 +130,9 @@ class Observation(BaseModel):
         lines.append("Interactive elements:")
         if not self.elements:
             lines.append("(none)")
-        for e in self.elements:
-            parts = [f"[{e.ref}] {e.role} {e.name!r}"]
+        for e in self.elements[:max_elements]:
+            name = e.name if len(e.name) <= max_name_chars else e.name[:max_name_chars] + "..."
+            parts = [f"[{e.ref}] {e.role} {name!r}"]
             if e.href:
                 parts.append(f"-> {path_of(e.href) if origin_of(e.href) == origin else e.href}")
             if e.value is not None:
@@ -138,6 +144,8 @@ class Observation(BaseModel):
             if e.sensitive:
                 parts.append("sensitive")
             lines.append(" ".join(parts))
+        if len(self.elements) > max_elements:
+            lines.append(f"... ({len(self.elements) - max_elements} more elements not shown)")
         text = self.text
         if len(text) > max_text_chars:
             text = text[:max_text_chars] + f"\n... ({len(self.text) - max_text_chars} more chars)"

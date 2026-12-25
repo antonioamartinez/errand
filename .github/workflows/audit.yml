@@ -1,0 +1,30 @@
+# Fails when any locked dependency (runtime, the anthropic extra or dev tools) has a known
+# vulnerability. Dependabot proposes updates; this is the gate. The weekly run catches
+# advisories published after the last push.
+name: audit
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "41 14 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  pip-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.13"
+
+      - name: Export the locked dependencies
+        run: uv export --frozen --all-extras --no-emit-project -o requirements-audit.txt
+
+      - name: Audit
+        run: uvx pip-audit@2.10.1 -r requirements-audit.txt --disable-pip --strict

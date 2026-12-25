@@ -58,7 +58,9 @@ The `ci` workflow runs on every push and pull request, on Python 3.12 and 3.13, 
 build on any of these: `ruff format --check`, `ruff check`, strict mypy, a failing test
 (`ERRAND_REQUIRE_BROWSER=1` turns a missing Chromium into a failure instead of a skip), or the
 keyword baseline scoring below 75% on the core tier in Chromium. A second job builds the Docker
-image and runs the same eval gate inside it. Claude is scored by a separate `claude-eval`
+image and runs the same eval gate inside it. An `audit` workflow runs `pip-audit` on every
+locked dependency on each push and pull request and once a week, and fails on any known
+vulnerability. Claude is scored by a separate `claude-eval`
 workflow that only runs when started by hand, because it needs an API key and every step is a
 paid call. Results for both are under [Evaluation](#evaluation).
 
@@ -74,6 +76,8 @@ uv run errand run "How much is the Canyon Hat?" --start /shop --trace hat.jsonl
 uv run errand replay hat.jsonl
 uv run errand serve-sites --port 8000  # browse the practice sites yourself
 uv run pytest
+uv export --frozen --all-extras --no-emit-project -o requirements-audit.txt
+uvx pip-audit@2.10.1 -r requirements-audit.txt --disable-pip --strict  # what the audit job runs
 ```
 
 A `--start` that begins with `/` means the bundled sites, which the command serves on
@@ -352,6 +356,12 @@ tests/               unit tests on the text backend; Chromium parity tests marke
 - Neither backend can pick an option in a `<select>` menu, because there is no action for it.
   A form still submits each menu's preselected option, as a browser would.
 - One tab at a time; no downloads, uploads or dialogs.
+- Each prompt shows at most 4,000 characters of page text and 150 elements, with names cut to
+  200 characters, so a huge page cannot overflow the context window. The prompt says how much
+  was left out, and an element past the cut cannot be clicked by ref.
+- Chromium waits at most 5 seconds for each page load or action, and the text backend's
+  requests time out after 10 seconds without data. A timeout is a failed step. `tests/test_slow_network.py` covers a slow page that still
+  loads and a stalled one that does not.
 
 ## License
 
