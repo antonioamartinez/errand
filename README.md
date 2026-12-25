@@ -358,7 +358,8 @@ tests/               unit tests on the text backend; Chromium parity tests marke
 - One tab at a time; no downloads, uploads or dialogs.
 - Each prompt shows at most 4,000 characters of page text and 150 elements, with the title and
   each element's name, link and value cut to 200 characters, so the page part of the prompt
-  stays bounded however big the page is. The prompt says how much was left out. Elements past
+  stays bounded however big the page is. The prompt says how many characters of text and how
+  many elements were left out, and a cut title, name, link or value ends in `...`. Elements past
   the cut are not shown, so the model does not see their refs.
 - Chromium waits at most 5 seconds for each page load or action, and the text backend's
   requests time out after 10 seconds without data. A timeout is a failed step. `tests/test_slow_network.py` covers a slow page that still
