@@ -121,22 +121,28 @@ class Observation(BaseModel):
     ) -> str:
         """The prompt-facing form: one line per element, then the page text.
 
-        Text, element count and element names are each cut to a limit, so one huge page cannot
-        push the prompt past the model's context window. The cut is reported in the prompt."""
+        Text and element count are each cut to a limit, and the title and each element's name,
+        link and value to max_name_chars, so the page part of the prompt stays bounded however
+        big the page is. The cut is reported in the prompt."""
+
+        def cut(s: str) -> str:
+            return s if len(s) <= max_name_chars else s[:max_name_chars] + "..."
+
         origin = origin_of(self.url)
-        lines = [f"URL: {self.url}", f"Title: {self.title}"]
+        lines = [f"URL: {self.url}", f"Title: {cut(self.title)}"]
         if self.status >= 400:
             lines.append(f"HTTP status: {self.status}")
         lines.append("Interactive elements:")
         if not self.elements:
             lines.append("(none)")
         for e in self.elements[:max_elements]:
-            name = e.name if len(e.name) <= max_name_chars else e.name[:max_name_chars] + "..."
-            parts = [f"[{e.ref}] {e.role} {name!r}"]
+            parts = [f"[{e.ref}] {e.role} {cut(e.name)!r}"]
             if e.href:
-                parts.append(f"-> {path_of(e.href) if origin_of(e.href) == origin else e.href}")
+                parts.append(
+                    f"-> {cut(path_of(e.href) if origin_of(e.href) == origin else e.href)}"
+                )
             if e.value is not None:
-                parts.append(f"value={e.value!r}")
+                parts.append(f"value={cut(e.value)!r}")
             if e.checked is not None:
                 parts.append("checked" if e.checked else "unchecked")
             if e.disabled:

@@ -59,7 +59,7 @@ build on any of these: `ruff format --check`, `ruff check`, strict mypy, a faili
 (`ERRAND_REQUIRE_BROWSER=1` turns a missing Chromium into a failure instead of a skip), or the
 keyword baseline scoring below 75% on the core tier in Chromium. A second job builds the Docker
 image and runs the same eval gate inside it. An `audit` workflow runs `pip-audit` on every
-locked dependency on each push and pull request and once a week, and fails on any known
+locked dependency on pushes to `main`, on pull requests and once a week, and fails on any known
 vulnerability. Claude is scored by a separate `claude-eval`
 workflow that only runs when started by hand, because it needs an API key and every step is a
 paid call. Results for both are under [Evaluation](#evaluation).
@@ -356,9 +356,10 @@ tests/               unit tests on the text backend; Chromium parity tests marke
 - Neither backend can pick an option in a `<select>` menu, because there is no action for it.
   A form still submits each menu's preselected option, as a browser would.
 - One tab at a time; no downloads, uploads or dialogs.
-- Each prompt shows at most 4,000 characters of page text and 150 elements, with names cut to
-  200 characters, so a huge page cannot overflow the context window. The prompt says how much
-  was left out, and an element past the cut cannot be clicked by ref.
+- Each prompt shows at most 4,000 characters of page text and 150 elements, with the title and
+  each element's name, link and value cut to 200 characters, so the page part of the prompt
+  stays bounded however big the page is. The prompt says how much was left out. Elements past
+  the cut are not shown, so the model does not see their refs.
 - Chromium waits at most 5 seconds for each page load or action, and the text backend's
   requests time out after 10 seconds without data. A timeout is a failed step. `tests/test_slow_network.py` covers a slow page that still
   loads and a stalled one that does not.

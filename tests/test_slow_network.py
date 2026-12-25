@@ -83,13 +83,17 @@ async def test_a_stalled_page_is_a_failed_step_and_the_run_goes_on(slow_site: st
     allowed = frozenset({origin_of(slow_site)})
     model = ScriptedModel([Click(ref="e1"), Done(evidence=["Start here."])])
     async with TextBackend(timeout_s=0.5).session(allowed) as browser:
+        started = time.perf_counter()
         result = await run_agent(
             "Open the stalled page.", f"{slow_site}/", browser=browser, model=model
         )
+        elapsed = time.perf_counter() - started
     assert result.status == "done", result.reason
     first = result.history[0]
     assert first.outcome == "error"
-    assert "failed" in first.detail
+    # The click reached the stalled page and the request gave up there, not a bad ref.
+    assert first.detail.startswith(f"request to {slow_site}/stall failed"), first.detail
+    assert 0.5 <= elapsed < STALL_S
     assert result.final_url == f"{slow_site}/"
 
 
