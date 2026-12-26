@@ -83,7 +83,7 @@ jobs:
                 --report claude-eval.json --traces traces)
           if [ -n "$ONLY" ]; then args+=(--only "$ONLY"); fi
           if [ "$TIER" != "all" ]; then args+=(--tier "$TIER"); fi
-          if [ "$RUNS" != "1" ]; then args+=(--runs "$RUNS"); fi
+          if [ -n "$RUNS" ] && [ "$RUNS" != "1" ]; then args+=(--runs "$RUNS"); fi
           uv run errand eval "${args[@]}"
 
       # The artifact holds the same traces. Printing them lets you read a trace from the log
