@@ -7,7 +7,7 @@
 # tiers made 797 calls for about $3.90, roughly $0.40 a run. Six runs of the long tier made
 # 83 to 94 calls each for about $0.51 to $0.58. At those rates per call, a run of all three
 # tiers that used every step would cost about $3.
-# Pick one tier to spend less. Each extra run of `runs` costs about as much as the first.
+# Pick one tier to spend less. Each run that `runs` adds costs about as much as one run.
 #
 # Needs the repository secret ANTHROPIC_API_KEY.
 name: claude-eval
