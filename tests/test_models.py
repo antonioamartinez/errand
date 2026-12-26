@@ -200,6 +200,45 @@ def test_render_context_includes_history_and_notes() -> None:
     assert "Step 2 of 15." in rendered
 
 
+def test_render_context_stays_bounded_on_a_huge_page() -> None:
+    # 5,000 elements with 1,000-character names, 100,000-character links, values and title,
+    # and 1 MB of text would be millions of tokens if sent whole. The prompt is cut and says so.
+    box = Element(ref="e0", role="textbox", name="q", value="v" * 100_000)
+    links = (
+        box,
+        *(
+            Element(
+                ref=f"e{i}",
+                role="link",
+                name=f"item {i} " + "n" * 1000,
+                href="https://elsewhere.example/" + "h" * 100_000,
+            )
+            for i in range(1, 5000)
+        ),
+    )
+    memory = tuple(f"on /p/{i}: " + "m" * 300 for i in range(20))
+    history = tuple(StepRecord(i, "/", Scroll(direction="down"), None, "ok") for i in range(8))
+    ctx = DecisionContext(
+        goal="find it",
+        observation=Observation(
+            url="http://127.0.0.1:1/", title="T" * 100_000, elements=links, text="x" * 1_000_000
+        ),
+        history=history,
+        step=9,
+        max_steps=15,
+        memory=memory,
+    )
+    rendered = render_context(ctx)
+    assert len(rendered) < 100_000  # about 25k tokens at worst
+    assert "[e149] link" in rendered
+    assert "[e150] link" not in rendered
+    assert "... (4850 more elements not shown)" in rendered
+    assert "(996000 more chars)" in rendered
+    assert f"value='{'v' * 200}...'" in rendered
+    for long_run in ("v" * 201, "h" * 201, "T" * 201):
+        assert long_run not in rendered
+
+
 async def test_missing_credentials_become_a_model_error() -> None:
     model, _ = _claude(error=TypeError("Could not resolve authentication method."))
     with pytest.raises(ModelError, match="ANTHROPIC_API_KEY"):

@@ -119,3 +119,16 @@ def test_observation_render_and_fingerprint() -> None:
     moved = page.model_copy(update={"url": "http://127.0.0.1:2/"})
     assert moved.fingerprint() == page.fingerprint()  # origin does not matter
     assert page.model_copy(update={"text": "y"}).fingerprint() != page.fingerprint()
+
+
+def test_observation_render_cuts_long_names_and_long_element_lists() -> None:
+    elements = tuple(
+        Element(ref=f"e{i}", role="button", name="b" * 50 if i else "a" * 500) for i in range(5)
+    )
+    page = Observation(url="http://127.0.0.1:1/", title="t", elements=elements, text="x")
+    rendered = page.render(max_elements=3, max_name_chars=20)
+    assert f"[e0] button '{'a' * 20}...'" in rendered
+    assert "[e2] button" in rendered
+    assert "[e3] button" not in rendered
+    assert "... (2 more elements not shown)" in rendered
+    assert page.element("e4") is not None  # the guard still sees every element
