@@ -95,6 +95,7 @@ jobs:
         run: |
           IFS=, read -ra ids <<< "$SHOW_TRACES"
           for id in "${ids[@]}"; do
+            id="${id// /}"
             find traces -name "$id.jsonl" | sort | while read -r trace; do
               echo "::group::$trace"
               cat "$trace"

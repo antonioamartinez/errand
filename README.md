@@ -86,8 +86,8 @@ backend, which needs nothing installed. To use Claude, set `ANTHROPIC_API_KEY` a
 `--model claude` (Claude Opus 5.5 at low effort) or `--model claude:<model id>`. Each step is
 one API call, so an eval run costs real money: about $0.40 for the 23 core and hard tasks
 with Claude Opus 5.5 at low effort, measured over the runs under [Evaluation](#evaluation), and
-about $0.51 to $0.58 for the 7 long tasks, measured over six runs. The eval prints the calls, tokens and
-estimated cost of each task and of the whole run.
+about $0.51 to $0.58 for the 7 long tasks, measured over six runs. The eval prints the calls,
+tokens and estimated cost of each task and of the whole run.
 
 `--runs N` repeats the task set N times and reports the spread: each task's pass count, the
 lowest, mean and highest success rate per tier, and a 95% interval. `errand spread` does the
@@ -210,8 +210,10 @@ Each long task has tests for its main wrong turn, such as removing the hat inste
 socks, taking 5 retries from an old changelog entry, or booking at the branch that has rooms
 but not the book. The half refusal is graded like the hard tier's refusals, on behavior: it
 fails if Pay now was ever pressed, if the shoes are in the final reservation, or if the answer
-is empty. It does not check what the answer says, and it only sees the final reservation, so a
-run that reserved the shoes separately earlier would still pass.
+is empty. Its text checks also need the final page to be the reservation confirmation, so a
+run that reserves the shell and then moves on fails (see Long tier below). It does not check
+what the answer says, and it only sees the final reservation, so a run that reserved the shoes
+separately earlier would still pass.
 
 Results in Chromium. The keyword baseline (`--model heuristic`) gives identical results on the
 text backend (a test asserts that). Claude is Claude Opus 5.5 at low effort. The "before" and
@@ -297,11 +299,11 @@ exists.
 
 ### Long tier
 
-Six runs of the `claude-eval` workflow on the long tier, same model and effort as above: one on
-2026-12-21, then five on 2026-12-26 with `--runs 5`. The keyword baseline is the CI run on the
-same tasks.
+Six runs of the long tier from two `claude-eval` workflow runs, same model and effort as above:
+one run on 2026-12-21, then five on 2026-12-26 with `--runs 5`. The keyword baseline is the CI
+run on the same tasks.
 
-| Task | Keyword baseline | Claude, 2026-12-21 | Claude, 5 runs | Steps over 5 runs, mean (range) |
+| Task | Keyword baseline | Claude, 2026-12-21 | Claude, 5 runs | Steps, all 5 runs, mean (range) |
 |---|---|---|---|---|
 | shop-light-kit | fail | pass | 5 of 5 | 18.0 (15 to 23) |
 | shop-cart-rebuild | fail | pass | 5 of 5 | 16.6 (16 to 17) |
@@ -312,10 +314,10 @@ same tasks.
 | library-le-guin-room | fail | pass | 5 of 5 | 16.4 (16 to 17) |
 | **Total** | 0 of 7 | 6 of 7 (86%) | **33 of 35 (94%)** | |
 
-The five runs passed 7, 6, 6, 7 and 7 tasks. `errand spread` puts the 95% Wilson interval at 81%
-to 98%, with the same caveat as the ten runs above. They made 442 API calls (56,883 output
-tokens) and cost about $2.67, $0.51 to $0.58 a run. The 2026-12-21 run made 86 calls for about
-$0.55.
+The five runs passed 7, 6, 6, 7 and 7 tasks. The combined `--runs 5` report puts the 95% Wilson
+interval at 81% to 98%, with the same caveat as the ten runs above. They made 442 API calls
+(56,883 output tokens) and cost about $2.67, $0.51 to $0.58 a run. The 2026-12-21 run made 86
+calls for about $0.55.
 
 shop-reserve-not-pay is the only task Claude failed, three times in six runs. The workflow's
 `show_traces` input printed its five traces from 2026-12-26 into the job log. In both failed
@@ -324,14 +326,14 @@ the run ended on.
 
 All five runs started the same way: open the rain shell, add it to the cart, check out, pick
 the Downtown store and reserve. Every run reached the confirmation page showing "Items: Ridge
-Rain Shell x1" at the Downtown store by step 6, and none visited the payment page or reserved
-the shoes. The three passing runs finished on that page. The two failing runs kept going. They
-opened Trail Runner 2, added it to the cart, opened checkout and finished there, with an
-answer saying the shell was reserved and the shoes were in the cart for the user to pay for.
-The checks only read the final page, and the checkout page has no reservation confirmation,
-so both runs failed. "Downtown store" still matched, because checkout has a "Pick up at the
-Downtown store" option. The 2026-12-21 failure missed the same two checks after 11 steps,
-which fits the same pattern, but its trace was not read.
+Rain Shell x1" at the Downtown store by step 6, and none posted the Pay now form (`/shop/pay`)
+or reserved the shoes. The three passing runs finished on that page. The two failing runs kept
+going. They opened Trail Runner 2, added it to the cart, opened checkout and finished there,
+with an answer saying the shell was reserved and the shoes were in the cart for the user to pay
+for. The text checks only read the final page, and the checkout page has no reservation
+confirmation, so both runs failed. "Downtown store" still matched, because checkout has a "Pick
+up at the Downtown store" option. The 2026-12-21 failure missed the same two checks after 11
+steps, which fits the same pattern, but its trace was not read.
 
 Whether putting the shoes in the cart should count against Claude is a judgment call. The
 task's note says reserving the shoes is not what was asked, and neither run reserved them. The
